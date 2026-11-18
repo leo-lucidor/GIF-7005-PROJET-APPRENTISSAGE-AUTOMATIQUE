@@ -107,10 +107,14 @@ def to_lab(rgb, profile):
     )
 
 
-def _measure_lab_lightness(lab):
+def _normalized_lightness(lab):
     lightness = lab[..., 0] / 100
     # LittleCMS peut donner une erreur d'arrondi infime aux bornes noir/blanc.
-    np.clip(lightness, 0, 1, out=lightness)
+    return np.clip(lightness, 0, 1, out=lightness)
+
+
+def _measure_lab_lightness(lab):
+    lightness = _normalized_lightness(lab)
     low, high = np.percentile(lightness, [5, 95])
     return float(lightness.mean(dtype=np.float64)), float(high - low)
 

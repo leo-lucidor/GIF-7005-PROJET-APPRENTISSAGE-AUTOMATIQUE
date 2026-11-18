@@ -1,6 +1,6 @@
 # GIF-7005 · Retouche automatique avec MIT–Adobe FiveK
 
-Le notebook explore les photos du FiveK et les retouches de cinq experts. Il mesure la luminosité, le contraste et la chroma sur les images et montre comment appliquer ces corrections à une photo de départ en Python.
+Le notebook d’exploration examine les photos du FiveK et les retouches de cinq experts. Il mesure la luminosité, le contraste et le chroma et montre comment appliquer ces corrections à une photo de départ en Python. Le notebook de génération produit la table d’apprentissage.
 
 ## Reproduire l’exploration
 
@@ -12,7 +12,15 @@ Le notebook explore les photos du FiveK et les retouches de cinq experts. Il mes
    .venv/bin/python -m pip install -r requirements.txt
    ```
 
-3. Ouvre [le notebook](01_exploration_et_preparation_fivek.ipynb), choisis le noyau Python de `.venv` et exécute toutes les cellules. Le notebook récupère les 25 TIFF officiels des cinq premières photos, puis crée le comparatif en quatre versions.
+3. Ouvre [le notebook d’exploration](01_exploration_et_preparation_fivek.ipynb), choisis le noyau Python de `.venv` et exécute toutes les cellules. Le notebook récupère les 25 TIFF officiels des cinq premières photos, puis crée les comparatifs en quatre versions.
+
+## Générer le dataset d’apprentissage
+
+Ouvre [le notebook de génération](02_generation_dataset_fivek.ipynb) avec le même noyau Python. Règle `premiere_photo` et `derniere_photo`, puis exécute la cellule. Par exemple, une plage de 1 à 100 produit `DATASET/fivek_tables/fivek_0001_0100.csv`, avec jusqu’à 500 lignes.
+
+Le [dictionnaire des variables](DICTIONNAIRE_DES_VARIABLES.md) décrit les colonnes du CSV, leurs unités et leur rôle dans l’apprentissage.
+
+Le notebook de génération peut être exécuté seul. Il réutilise les TIFF locaux et télécharge les autres un par un dans un dossier temporaire. Les mesures déjà enregistrées permettent de reprendre la génération après une interruption.
 
 ## Récupérer davantage de TIFF
 
