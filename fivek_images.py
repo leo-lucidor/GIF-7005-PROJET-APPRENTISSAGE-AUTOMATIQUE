@@ -242,22 +242,26 @@ def compare_photo_versions(photo_id, expert, *, download_if_missing=False, inclu
     return panels
 
 
-def _first_raw_paths(limit):
-    if not 1 <= limit <= 5000:
-        raise ValueError("La limite doit être comprise entre 1 et 5 000 photos.")
-
+def _raw_paths(first, last):
     originals = {}
     for path in RAW_DIR.rglob("*.dng"):
         match = re.fullmatch(r"a(\d{4})-.+", path.stem)
         if match is None:
             continue
         photo_id = int(match[1])
-        if not 1 <= photo_id <= limit:
+        if not first <= photo_id <= last:
             continue
         if photo_id in originals:
             raise ValueError(f"Deux DNG portent le numéro {photo_id:04d} dans {RAW_DIR}.")
         originals[photo_id] = path
+    return originals
 
+
+def _first_raw_paths(limit):
+    if not 1 <= limit <= 5000:
+        raise ValueError("La limite doit être comprise entre 1 et 5 000 photos.")
+
+    originals = _raw_paths(1, limit)
     ids = range(1, limit + 1)
     missing = [f"{photo_id:04d}" for photo_id in ids if photo_id not in originals]
     if missing:

@@ -1,0 +1,139 @@
+"""Génère la table d'apprentissage du FiveK à partir des DNG et des TIFF."""
+
+from contextlib import closing, contextmanager
+from pathlib import Path
+import sqlite3
+from tempfile import NamedTemporaryFile, TemporaryDirectory
+
+import imagecodecs
+import pandas as pd
+import rawpy
+
+import fivek_images as images
+
+
+METRICS = ("luminosite", "contraste", "chroma")
+SCENE_COLUMNS = ("lieu", "moment", "eclairage", "sujet")
+ID_COLUMNS = ("photo_id", "nom_photo", "expert")
+IMAGE_FIELDS = (*METRICS, "largeur", "hauteur")
+IMAGE_COLUMNS = tuple(f"{field}_{version}" for version in ("base", "expert") for field in IMAGE_FIELDS)
+STORED_COLUMNS = (*ID_COLUMNS, *IMAGE_COLUMNS)
+IMAGE_ERRORS = (OSError, ValueError, KeyError, IndexError, rawpy.LibRawError, imagecodecs.CmsError)
+
+
+def _measure_file(reader, path):
+    rgb, profile = reader(path)
+    height, width = rgb.shape[:2]
+    lab = images.to_lab(rgb, profile)
+    del rgb
+    return (*images._measure_lab_lightness(lab), images._mean_chroma(lab), width, height)
+
+
+@contextmanager
+def _expert_tiff(expert, filename, output_dir):
+    cached = images.EXPERT_TIFF_DIR / expert / filename
+    if images._is_complete_expert_tiff(cached):
+        yield cached
+        return
+
+    with TemporaryDirectory(prefix="fivek-tiff-", dir=output_dir) as temporary_dir:
+        path = Path(temporary_dir) / filename
+        images._download_expert_tiff(images._expert_tiff_url(expert, filename), path)
+        yield path
+
+
+def _export_csv(db, first, last, categories, destination):
+    with db:
+        # Deux exécutions de la même plage ne doivent pas remplacer un CSV plus récent.
+        db.execute("BEGIN IMMEDIATE")
+        rows = pd.read_sql_query(
+            "SELECT * FROM mesures WHERE photo_id BETWEEN ? AND ? ORDER BY photo_id, expert",
+            db, params=(first, last),
+        )
+        dataset = rows.merge(categories, on="nom_photo", how="left", validate="many_to_one")
+        for metric in METRICS:
+            dataset[f"delta_{metric}"] = dataset[f"{metric}_expert"] - dataset[f"{metric}_base"]
+
+        dataset = dataset.loc[:, [
+            *ID_COLUMNS, "sujet", "lieu", "moment", "eclairage", *IMAGE_COLUMNS,
+            *(f"delta_{metric}" for metric in METRICS),
+        ]]
+        with NamedTemporaryFile(dir=destination.parent, suffix=".part", delete=False) as temporary:
+            partial = Path(temporary.name)
+        try:
+            dataset.to_csv(partial, index=False)
+            partial.replace(destination)
+        finally:
+            partial.unlink(missing_ok=True)
+    return dataset
+
+
+def generate_dataset(first, last, *, output_dir=images.DATASET_DIR / "fivek_tables"):
+    """Génère le CSV de la plage inclusive et reprend les paires déjà mesurées."""
+    if not 1 <= first <= last <= 5000:
+        raise ValueError("La plage doit respecter 1 ≤ première photo ≤ dernière photo ≤ 5000.")
+
+    originals = images._raw_paths(first, last)
+    categories = pd.read_csv(
+        images.RAW_DIR.parent / "categories.txt", header=None,
+        names=("nom_photo", *SCENE_COLUMNS), dtype=str,
+    )
+    output_dir = Path(output_dir).expanduser()
+    output_dir.mkdir(parents=True, exist_ok=True)
+    destination = output_dir / f"fivek_{first:04d}_{last:04d}.csv"
+    errors = []
+    image_fields = ", ".join(
+        f"{column} {'INTEGER' if column.startswith(('largeur_', 'hauteur_')) else 'REAL'} NOT NULL"
+        for column in IMAGE_COLUMNS
+    )
+    placeholders = ", ".join("?" for _ in STORED_COLUMNS)
+
+    with closing(sqlite3.connect(output_dir / "mesures_v1.sqlite3", timeout=30)) as db:
+        db.execute(f"""
+            CREATE TABLE IF NOT EXISTS mesures (
+                photo_id INTEGER NOT NULL, nom_photo TEXT NOT NULL, expert TEXT NOT NULL,
+                {image_fields}, PRIMARY KEY (photo_id, expert)
+            )
+        """)
+        completed = set(db.execute(
+            "SELECT photo_id, expert FROM mesures WHERE photo_id BETWEEN ? AND ?", (first, last),
+        ))
+        total = (last - first + 1) * len(images.EXPERTS)
+        print(f"{total} paires demandées, dont {len(completed)} déjà mesurées.", flush=True)
+
+        for photo_id in range(first, last + 1):
+            position = photo_id - first + 1
+            if position == 1 or position % 10 == 0 or photo_id == last:
+                print(f"Photo {photo_id:04d} ({position}/{last - first + 1})", flush=True)
+            pending = [expert for expert in images.EXPERTS if (photo_id, expert) not in completed]
+            if not pending:
+                continue
+
+            raw_path = originals.get(photo_id)
+            try:
+                if raw_path is None:
+                    raise FileNotFoundError(f"DNG {photo_id:04d} introuvable dans {images.RAW_DIR}.")
+                base = _measure_file(images.read_full_dng, raw_path)
+            except (*IMAGE_ERRORS, StopIteration) as error:
+                detail = str(error) or "Métadonnées de cadrage du DNG manquantes."
+                errors.append((photo_id, ", ".join(pending), detail))
+                continue
+
+            filename = raw_path.with_suffix(".tif").name
+            for expert in pending:
+                try:
+                    with _expert_tiff(expert, filename, output_dir) as path:
+                        edited = _measure_file(images.read_full_expert_tiff, path)
+                        with db:
+                            db.execute(
+                                f"INSERT INTO mesures VALUES ({placeholders}) "
+                                "ON CONFLICT(photo_id, expert) DO NOTHING",
+                                (photo_id, raw_path.stem, expert, *base, *edited),
+                            )
+                except (*IMAGE_ERRORS, RuntimeError) as error:
+                    errors.append((photo_id, expert, str(error)))
+
+        dataset = _export_csv(db, first, last, categories, destination)
+
+    failures = pd.DataFrame(errors, columns=("photo_id", "expert", "erreur"))
+    return dataset, failures, destination
