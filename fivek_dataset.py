@@ -20,6 +20,7 @@ IMAGE_FIELDS = (*METRICS, "largeur", "hauteur")
 IMAGE_COLUMNS = tuple(f"{field}_{version}" for version in ("base", "expert") for field in IMAGE_FIELDS)
 STORED_COLUMNS = (*ID_COLUMNS, *IMAGE_COLUMNS)
 IMAGE_ERRORS = (OSError, ValueError, KeyError, IndexError, rawpy.LibRawError, imagecodecs.CmsError)
+DEFAULT_OUTPUT = images.DATASET_DIR / "fivek_tables" / "libraw_natif"
 
 
 def _read_lab(reader, path):
@@ -43,6 +44,23 @@ def _expert_tiff(expert, filename, output_dir):
         path = Path(temporary_dir) / filename
         images._download_expert_tiff(images._expert_tiff_url(expert, filename), path)
         yield path
+
+
+def _previous_expert_measurements(output_dir, first, last):
+    # Les TIFF et leurs mesures sont indépendants du développement du RAW.
+    previous_dir = DEFAULT_OUTPUT.parent if output_dir.resolve() == DEFAULT_OUTPUT.resolve() else output_dir
+    path = previous_dir / "mesures_v1.sqlite3"
+    if not path.is_file():
+        return {}
+    columns = ", ".join(f"{field}_expert" for field in IMAGE_FIELDS)
+    with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as db:
+        return {
+            (name, expert): tuple(measurements)
+            for name, expert, *measurements in db.execute(
+                f"SELECT nom_photo, expert, {columns} FROM mesures WHERE photo_id BETWEEN ? AND ?",
+                (first, last),
+            )
+        }
 
 
 def _export_csv(db, first, last, categories, destination):
@@ -76,7 +94,7 @@ def _export_csv(db, first, last, categories, destination):
     return dataset
 
 
-def generate_dataset(first, last, *, output_dir=images.DATASET_DIR / "fivek_tables"):
+def generate_dataset(first, last, *, output_dir=DEFAULT_OUTPUT):
     """Génère le CSV de la plage inclusive et reprend les paires déjà mesurées."""
     if not 1 <= first <= last <= 5000:
         raise ValueError("La plage doit respecter 1 ≤ première photo ≤ dernière photo ≤ 5000.")
@@ -89,6 +107,7 @@ def generate_dataset(first, last, *, output_dir=images.DATASET_DIR / "fivek_tabl
     output_dir = Path(output_dir).expanduser()
     output_dir.mkdir(parents=True, exist_ok=True)
     destination = output_dir / f"fivek_{first:04d}_{last:04d}.csv"
+    previous_experts = _previous_expert_measurements(output_dir, first, last)
     errors = []
     image_fields = ", ".join(
         f"{column} {'INTEGER' if column.startswith(('largeur_', 'hauteur_')) else 'REAL'} NOT NULL"
@@ -98,7 +117,7 @@ def generate_dataset(first, last, *, output_dir=images.DATASET_DIR / "fivek_tabl
     feature_fields = ", ".join(f"{column} REAL NOT NULL" for column in FEATURE_COLUMNS)
     feature_placeholders = ", ".join("?" for _ in range(1 + len(FEATURE_COLUMNS)))
 
-    with closing(sqlite3.connect(output_dir / "mesures_v1.sqlite3", timeout=30)) as db:
+    with closing(sqlite3.connect(output_dir / "mesures_v2.sqlite3", timeout=30)) as db:
         db.execute(f"""
             CREATE TABLE IF NOT EXISTS mesures (
                 photo_id INTEGER NOT NULL, nom_photo TEXT NOT NULL, expert TEXT NOT NULL,
@@ -137,9 +156,8 @@ def generate_dataset(first, last, *, output_dir=images.DATASET_DIR / "fivek_tabl
                 lab, width, height = _read_lab(images.read_full_dng, raw_path)
                 base = _measure_image(lab, width, height) if pending else None
                 features = measure_features(lab) if needs_features else None
-            except (*IMAGE_ERRORS, StopIteration) as error:
-                detail = str(error) or "Métadonnées de cadrage du DNG manquantes."
-                errors.append((photo_id, ", ".join(pending) or "—", f"DNG de base · {detail}"))
+            except IMAGE_ERRORS as error:
+                errors.append((photo_id, ", ".join(pending) or "—", f"DNG de base · {error}"))
                 continue
 
             del lab
@@ -154,14 +172,16 @@ def generate_dataset(first, last, *, output_dir=images.DATASET_DIR / "fivek_tabl
             filename = raw_path.with_suffix(".tif").name
             for expert in pending:
                 try:
-                    with _expert_tiff(expert, filename, output_dir) as path:
-                        edited = _measure_image(*_read_lab(images.read_full_expert_tiff, path))
-                        with db:
-                            db.execute(
-                                f"INSERT INTO mesures VALUES ({placeholders}) "
-                                "ON CONFLICT(photo_id, expert) DO NOTHING",
-                                (photo_id, raw_path.stem, expert, *base, *edited),
-                            )
+                    edited = previous_experts.get((raw_path.stem, expert))
+                    if edited is None:
+                        with _expert_tiff(expert, filename, output_dir) as path:
+                            edited = _measure_image(*_read_lab(images.read_full_expert_tiff, path))
+                    with db:
+                        db.execute(
+                            f"INSERT INTO mesures VALUES ({placeholders}) "
+                            "ON CONFLICT(photo_id, expert) DO NOTHING",
+                            (photo_id, raw_path.stem, expert, *base, *edited),
+                        )
                 except (*IMAGE_ERRORS, RuntimeError) as error:
                     errors.append((photo_id, expert, str(error)))
 

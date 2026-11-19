@@ -16,11 +16,33 @@ Le notebook d’exploration examine les photos du FiveK et les retouches de cinq
 
 ## Générer le dataset d’apprentissage
 
-Ouvre [le notebook de génération](02_generation_dataset_fivek.ipynb) avec le même noyau Python. Règle `premiere_photo` et `derniere_photo`, puis exécute la cellule. Par exemple, une plage de 1 à 100 produit `DATASET/fivek_tables/fivek_0001_0100.csv`, avec jusqu’à 500 lignes.
+Ouvre [le notebook de génération](02_generation_dataset_fivek.ipynb) avec le même noyau Python. Règle `premiere_photo` et `derniere_photo`, puis exécute la cellule. Par exemple, une plage de 1 à 100 produit `DATASET/fivek_tables/libraw_natif/fivek_0001_0100.csv`, avec jusqu’à 500 lignes.
 
 Le [dictionnaire des variables](DICTIONNAIRE_DES_VARIABLES.md) décrit les colonnes du CSV, leurs unités et leur rôle dans l’apprentissage.
 
-Le notebook de génération peut être exécuté seul. Il réutilise les TIFF locaux et télécharge les autres un par un dans un dossier temporaire. Les mesures déjà enregistrées permettent de reprendre la génération après une interruption.
+Le notebook de génération peut être exécuté seul. Les variables de base sont calculées sur le rendu natif de LibRaw, orienté pour l’affichage. Le notebook réutilise les mesures des TIFF experts déjà calculées ainsi que les TIFF locaux. Il télécharge les autres un par un dans un dossier temporaire. Les mesures enregistrées pendant le calcul permettent de reprendre la génération après une interruption.
+
+## Analyser les scènes avec OneFormer
+
+Le script `fivek_oneformer.py` applique le checkpoint OneFormer Swin-Tiny ADE20K aux DNG développés, réduits à 640 pixels sur le côté long. Le notebook de comparaison affiche le pilote visuel sur 30 photos, puis les graphiques et tableaux du corpus complet. [Notebook 03](03_visualisation_detections_fivek.ipynb)
+
+La section « OneFormer ADE20K sur les 5 000 photos » vérifie les CSV locaux. Elle peut les recréer depuis la base SQLite ou appeler le script pour les photos à analyser. Si le calcul est nécessaire, elle prépare au besoin un environnement dédié dans `DATASET/fivek_detections/.venv_oneformer`.
+
+Pour lancer le script directement, utilise un environnement avec PyTorch et Transformers. Le calcul a été vérifié avec PyTorch 2.14.1 et Transformers 4.57.3. Le script télécharge le checkpoint et `ade20k_panoptic.json` au besoin. L’option `--modele` permet d’utiliser un dossier local déjà préparé. [Checkpoint utilisé](https://huggingface.co/shi-labs/oneformer_ade20k_swin_tiny/tree/05f2812b1eccf9909b3897777450f8d68148cafc) · [Catégories ADE20K](https://huggingface.co/datasets/shi-labs/oneformer_demo/blob/main/ade20k_panoptic.json)
+
+```bash
+.venv/bin/python fivek_oneformer.py
+```
+
+Les résultats sur le rendu natif de LibRaw sont enregistrés dans `DATASET/fivek_detections/oneformer_fivek_libraw_natif`. Le script reprend les photos déjà analysées avec ce développement à partir du fichier SQLite. Le CSV par photo et catégorie indique la surface occupée et, pour les catégories d’objets, le nombre d’instances. Le CSV de fréquences donne la part des photos où chaque catégorie est repérée et la surface médiane sur ces photos.
+
+## Assembler le dataset final
+
+1. Exécute le notebook 02 avec `premiere_photo = 1` et `derniere_photo = 5000`. Le total attendu est de 25 000 paires photo–expert.
+2. Exécute la section « OneFormer ADE20K sur les 5 000 photos » du notebook 03. Elle doit indiquer 5 000 photos analysées.
+3. Exécute le [notebook 04](04_fusion_dataset_fivek.ipynb). Il contrôle la couverture et la correspondance par identifiant et nom de photo, puis écrit le CSV d’apprentissage et son JSON dans `DATASET/fivek_final`.
+
+La première cellule du notebook 04 utilise par défaut le CSV des 5 000 photos. Elle permet de régler `nombre_categories`, `seuil_score` et le CSV de mesures utilisé. Le fichier JSON associé indique les colonnes d’entrée, les trois cibles et les catégories à réutiliser pour les nouvelles photos.
 
 ## Récupérer davantage de TIFF
 

@@ -20,7 +20,7 @@ Une case vide indique une annotation absente. La valeur textuelle `unknown`, uti
 
 ## Comment les mesures sont obtenues
 
-- **Base** · Le DNG est développé avec LibRaw en utilisant la balance des blancs de l’appareil et en désactivant l’éclaircissement automatique. Le cadrage par défaut du DNG et l’orientation sont appliqués.
+- **Base** · Le DNG est développé avec LibRaw en utilisant la balance des blancs de l’appareil et en désactivant l’éclaircissement automatique. Les mesures utilisent tous les pixels du rendu natif, orienté selon les métadonnées du DNG.
 - **Expert** · Le TIFF officiel 16 bits contient l’ensemble de la retouche. Il est lu avec son profil colorimétrique et son orientation.
 - **Mesures communes** · Les deux images sont converties en CIELAB et mesurées à pleine résolution. La clarté d’un pixel est ramenée à l’intervalle de 0 à 1 en divisant `L*` par 100 et en bornant le résultat. Le contraste global est l’écart entre les 95ᵉ et 5ᵉ percentiles de cette clarté. Le chroma d’un pixel est `C* = √(a*² + b*²)`.
 
@@ -29,8 +29,8 @@ Une case vide indique une annotation absente. La valeur textuelle `unknown`, uti
 | `luminosite_base` | Réel, de 0 à 1 | Moyenne de la clarté normalisée du DNG développé. |
 | `contraste_base` | Réel, de 0 à 1 | Écart `P95 − P5` de la clarté normalisée du DNG développé. |
 | `chroma_base` | Réel, en unités `C*` | Moyenne du chroma calculé pour chaque pixel du DNG développé. |
-| `largeur_base` | Entier, en pixels | Largeur du DNG développé après cadrage et orientation. |
-| `hauteur_base` | Entier, en pixels | Hauteur du DNG développé après cadrage et orientation. |
+| `largeur_base` | Entier, en pixels | Largeur du rendu natif de LibRaw après orientation. |
+| `hauteur_base` | Entier, en pixels | Hauteur du rendu natif de LibRaw après orientation. |
 | `luminosite_expert` | Réel, de 0 à 1 | Moyenne de la clarté normalisée du TIFF expert. |
 | `contraste_expert` | Réel, de 0 à 1 | Écart `P95 − P5` de la clarté normalisée du TIFF expert. |
 | `chroma_expert` | Réel, en unités `C*` | Moyenne du chroma calculé pour chaque pixel du TIFF expert. |
@@ -123,3 +123,14 @@ La teinte est l’angle `atan2(b*, a*)`, exprimé en degrés entre 0° inclus et
 - **Partitions** · Utiliser `photo_id` pour regrouper toutes les versions d’une photo dans la même partition d’entraînement, de validation ou de test. Réserver `photo_id` et `nom_photo` à l’identification et aux jointures.
 
 Implémentation des mesures et de l’export. [Mesures de base et expertes](fivek_images.py) · [Variables candidates](fivek_features.py) · [Export du CSV](fivek_dataset.py)
+
+## Colonnes du dataset final
+
+Le [notebook 04](04_fusion_dataset_fivek.ipynb) exporte `photo_id` et `expert` pour identifier les lignes, les mesures du DNG, les variables OneFormer et les trois `delta_*` comme cibles. Les mesures expertes et les annotations de scène servent aux fichiers de travail et d’exploration.
+
+| Colonne ajoutée | Type et unité | Définition |
+| --- | --- | --- |
+| `nb_<categorie>` | Entier | Nombre d’instances pour un objet, par exemple `nb_person`. Une surface reçoit 1 si elle est retenue et 0 sinon, par exemple `nb_sky`. |
+| `pourcentage_<categorie>` | Réel de 0 à 100 | Pourcentage de l’image couvert par la catégorie dans le relevé OneFormer. |
+
+La catégorie est retenue sur une photo lorsque son `score_max` dépasse strictement le seuil choisi. Les deux variables valent zéro pour une catégorie absente ou écartée sur une photo analysée. Le seuil s’applique au couple photo–catégorie. Le comptage et la surface proviennent des masques calculés dans le notebook 03. Le fichier JSON associé au CSV fixe le seuil, la liste des catégories et l’ordre des entrées.

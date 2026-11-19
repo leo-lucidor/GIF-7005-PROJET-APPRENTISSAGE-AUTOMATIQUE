@@ -25,6 +25,7 @@ EXPERT_TIFF_DIR = Path(
 ).expanduser()
 EXPERTS = ("A", "B", "C", "D", "E")
 MIT_FIVEK_IMAGES = "https://data.csail.mit.edu/graphics/fivek/img"
+RAW_DEVELOPMENT = "libraw_cadrage_natif"
 
 # Primaires sRGB et point blanc D65 avec une réponse linéaire, comme la sortie LibRaw.
 linear_srgb_profile = imagecodecs.cms_profile(
@@ -52,25 +53,12 @@ def orient_rgb(rgb, orientation):
     return np.ascontiguousarray(transformations[orientation](rgb))
 
 
-def dng_crop_values(tag):
-    values = tag.value
-    if tag.dtype == tifffile.DATATYPE.RATIONAL:
-        return [numerator / denominator for numerator, denominator in zip(values[::2], values[1::2])]
-    return values
-
-
 def read_full_dng(path):
+    """Développe le DNG en conservant le cadre natif de LibRaw."""
     with tifffile.TiffFile(path) as dng:
-        first_page = dng.pages[0]
-        orientation = int(first_page.tags.valueof(274, 1))
-        pages = [first_page, *list(first_page.pages or [])]
-        sensor = next(page for page in pages if all(tag in page.tags for tag in (50719, 50720, 50829)))
-        origin_x, origin_y = dng_crop_values(sensor.tags[50719])
-        crop_width, crop_height = dng_crop_values(sensor.tags[50720])
-        active_top, active_left, _, _ = sensor.tags[50829].value
+        orientation = int(dng.pages[0].tags.valueof(274, 1))
 
     with rawpy.imread(str(path)) as raw:
-        sizes = raw.sizes
         rgb = raw.postprocess(
             use_camera_wb=True,
             no_auto_bright=True,
@@ -80,13 +68,7 @@ def read_full_dng(path):
             user_flip=0,
         )
 
-    left = int(round(active_left + origin_x - sizes.left_margin))
-    top = int(round(active_top + origin_y - sizes.top_margin))
-    right = left + int(round(crop_width))
-    bottom = top + int(round(crop_height))
-    if not (0 <= top < bottom <= rgb.shape[0] and 0 <= left < right <= rgb.shape[1]):
-        raise ValueError(f"Cadrage DNG hors des pixels décodés pour {path.name}")
-    return orient_rgb(rgb[top:bottom, left:right], orientation), linear_srgb_profile
+    return orient_rgb(rgb, orientation), linear_srgb_profile
 
 
 def read_full_expert_tiff(path):
