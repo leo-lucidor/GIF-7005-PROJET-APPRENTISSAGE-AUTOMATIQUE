@@ -44,6 +44,14 @@ Les résultats sur le rendu natif de LibRaw sont enregistrés dans `DATASET/five
 
 La première cellule du notebook 04 utilise par défaut le CSV des 5 000 photos. Elle permet de régler `nombre_categories`, `seuil_score` et le CSV de mesures utilisé. Le fichier JSON associé indique les colonnes d’entrée, les trois cibles et les catégories à réutiliser pour les nouvelles photos.
 
+## Exécuter toute la chaîne
+
+```bash
+.venv/bin/python run_all.py
+```
+
+Le script exécute le notebook 01, le 02 sur la plage 1 à 5 000, la section OneFormer complète du 03, puis le 04. Chaque étape attend la fin de la précédente. La commande s’arrête si une cellule échoue ou si les résultats sont incomplets. Elle enregistre une copie des notebooks exécutés dans `DATASET/fivek_notebooks_executes` et le dataset final dans `DATASET/fivek_final`.
+
 ## Récupérer davantage de TIFF
 
 Cette commande récupère les rendus de l’expert C pour les 100 premières photos et réutilise les fichiers déjà présents.

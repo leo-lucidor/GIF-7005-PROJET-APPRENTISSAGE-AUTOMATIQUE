@@ -4,6 +4,7 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 import sqlite3
 from tempfile import NamedTemporaryFile, TemporaryDirectory
+from time import sleep
 
 import imagecodecs
 import pandas as pd
@@ -63,6 +64,23 @@ def _previous_expert_measurements(output_dir, first, last):
         }
 
 
+def _save_row(db, query, row):
+    for attempt in range(1, 4):
+        try:
+            with db:
+                db.execute(query, row)
+            return
+        except sqlite3.OperationalError as error:
+            if str(error) != "unable to open database file":
+                raise
+            if attempt == 3:
+                raise sqlite3.OperationalError(
+                    f"Impossible d’enregistrer la photo {row[0]:04d} dans SQLite après trois tentatives."
+                ) from error
+            print(f"SQLite · Photo {row[0]:04d} · Écriture temporairement indisponible, nouvel essai.", flush=True)
+            sleep(attempt)
+
+
 def _export_csv(db, first, last, categories, destination):
     with db:
         # Deux exécutions de la même plage ne doivent pas remplacer un CSV plus récent.
@@ -118,6 +136,8 @@ def generate_dataset(first, last, *, output_dir=DEFAULT_OUTPUT):
     feature_placeholders = ", ".join("?" for _ in range(1 + len(FEATURE_COLUMNS)))
 
     with closing(sqlite3.connect(output_dir / "mesures_v2.sqlite3", timeout=30)) as db:
+        # Réutilise le journal pendant la génération au lieu de le recréer à chaque ligne.
+        db.execute("PRAGMA journal_mode = WAL").fetchone()
         db.execute(f"""
             CREATE TABLE IF NOT EXISTS mesures (
                 photo_id INTEGER NOT NULL, nom_photo TEXT NOT NULL, expert TEXT NOT NULL,
@@ -162,12 +182,12 @@ def generate_dataset(first, last, *, output_dir=DEFAULT_OUTPUT):
 
             del lab
             if features is not None:
-                with db:
-                    db.execute(
-                        f"INSERT INTO variables_base_v1 VALUES ({feature_placeholders}) "
-                        "ON CONFLICT(photo_id) DO NOTHING",
-                        (photo_id, *features),
-                    )
+                _save_row(
+                    db,
+                    f"INSERT INTO variables_base_v1 VALUES ({feature_placeholders}) "
+                    "ON CONFLICT(photo_id) DO NOTHING",
+                    (photo_id, *features),
+                )
 
             filename = raw_path.with_suffix(".tif").name
             for expert in pending:
@@ -176,14 +196,15 @@ def generate_dataset(first, last, *, output_dir=DEFAULT_OUTPUT):
                     if edited is None:
                         with _expert_tiff(expert, filename, output_dir) as path:
                             edited = _measure_image(*_read_lab(images.read_full_expert_tiff, path))
-                    with db:
-                        db.execute(
-                            f"INSERT INTO mesures VALUES ({placeholders}) "
-                            "ON CONFLICT(photo_id, expert) DO NOTHING",
-                            (photo_id, raw_path.stem, expert, *base, *edited),
-                        )
                 except (*IMAGE_ERRORS, RuntimeError) as error:
                     errors.append((photo_id, expert, str(error)))
+                    continue
+                _save_row(
+                    db,
+                    f"INSERT INTO mesures VALUES ({placeholders}) "
+                    "ON CONFLICT(photo_id, expert) DO NOTHING",
+                    (photo_id, raw_path.stem, expert, *base, *edited),
+                )
 
         dataset = _export_csv(db, first, last, categories, destination)
 
