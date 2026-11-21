@@ -1,10 +1,12 @@
 # Dictionnaire des variables du dataset FiveK
 
-Le CSV contient 55 colonnes, dont 35 variables candidates ajoutées aux 20 colonnes initiales. Chaque ligne associe une photo du FiveK à une retouche experte. Une photo peut donc apparaître jusqu’à cinq fois. La paire `photo_id` et `expert` identifie une ligne. [Notebook de génération](02_generation_dataset_fivek.ipynb)
+Le **dataset final** exporté par le notebook 04 contient **25 000 lignes et 65 colonnes**. Chaque ligne correspond à une retouche pour l’une des 5 000 photos et la paire `photo_id` et `expert` l’identifie. Les 65 colonnes comprennent 2 identifiants, 40 entrées calculées sur le RAW développé, 20 entrées OneFormer et 3 cibles. [Notebook de fusion](04_fusion_dataset_fivek.ipynb)
+
+Le **CSV intermédiaire** du notebook 02 contient 55 colonnes. Il inclut les annotations de scène et les mesures des TIFF experts utilisées pour construire les cibles. Les définitions ci-dessous couvrent les deux étapes. [Notebook de génération](02_generation_dataset_fivek.ipynb)
 
 ## Identification et annotations de scène
 
-Les quatre annotations de scène viennent de `categories.txt` dans l’archive FiveK et sont rattachées à `nom_photo`. Les mesures de départ et les annotations sont communes aux cinq retouches d’une même photo.
+Les identifiants du dataset final sont `photo_id` et `expert`. Dans le CSV intermédiaire, les quatre annotations de scène viennent de `categories.txt` dans l’archive FiveK et sont rattachées à `nom_photo`. Les mesures de départ et les annotations sont communes aux cinq retouches d’une même photo.
 
 | Colonne | Type | Définition et valeurs |
 | --- | --- | --- |
@@ -117,8 +119,8 @@ La teinte est l’angle `atan2(b*, a*)`, exprimé en degrés entre 0° inclus et
 
 ## Utilisation pour l’apprentissage
 
-- **Entrées du modèle de base** · `luminosite_base`, `contraste_base` et `chroma_base`. Les dimensions de départ sont disponibles pour des essais. Les annotations de scène peuvent servir d’entrées lorsqu’elles sont aussi disponibles ou estimées sur une nouvelle photo.
-- **Style de retouche** · `expert` peut servir d’entrée si l’utilisateur choisit un style A à E au moment de la prédiction. Il permet aussi de comparer les retouches et les erreurs par expert.
+- **Entrées** · Le champ `entrees` du schéma JSON liste les 60 variables utilisables sur une nouvelle photo. Un premier modèle peut utiliser les trois mesures globales `luminosite_base`, `contraste_base` et `chroma_base`, puis être comparé à un modèle qui utilise davantage de variables.
+- **Style de retouche** · Le schéma du dataset final classe `expert` parmi les identifiants. Cette colonne permet de comparer les erreurs par expert. Un modèle conditionné sur l’expert peut l’utiliser si un style A à E est choisi à la prédiction.
 - **Références de sortie** · Les trois `delta_*` sont les cibles. Les cinq colonnes `*_expert` servent à construire ou vérifier les cibles et à contrôler le rendu après retouche. Les fournir au modèle pendant l’entraînement créerait une fuite de données.
 - **Partitions** · Utiliser `photo_id` pour regrouper toutes les versions d’une photo dans la même partition d’entraînement, de validation ou de test. Réserver `photo_id` et `nom_photo` à l’identification et aux jointures.
 
@@ -126,11 +128,21 @@ Implémentation des mesures et de l’export. [Mesures de base et expertes](five
 
 ## Colonnes du dataset final
 
-Le [notebook 04](04_fusion_dataset_fivek.ipynb) exporte `photo_id` et `expert` pour identifier les lignes, les mesures du DNG, les variables OneFormer et les trois `delta_*` comme cibles. Les mesures expertes et les annotations de scène servent aux fichiers de travail et d’exploration.
+Le fichier `fivek_0001_5000_oneformer_top10_seuil0p5.csv` utilise les dix catégories OneFormer les plus fréquentes sur les 5 000 photos au seuil choisi. Les colonnes `nom_photo`, `sujet`, `lieu`, `moment`, `eclairage` et les cinq colonnes `*_expert` sont propres au CSV intermédiaire.
 
-| Colonne ajoutée | Type et unité | Définition |
-| --- | --- | --- |
-| `nb_<categorie>` | Entier | Nombre d’instances pour un objet, par exemple `nb_person`. Une surface reçoit 1 si elle est retenue et 0 sinon, par exemple `nb_sky`. |
-| `pourcentage_<categorie>` | Réel de 0 à 100 | Pourcentage de l’image couvert par la catégorie dans le relevé OneFormer. |
+| Catégorie OneFormer | Colonne de comptage ou de présence | Interprétation de cette colonne | Colonne de surface |
+| --- | --- | --- | --- |
+| Personne | `nb_person` | Nombre de personnes détectées | `pourcentage_person` |
+| Ciel | `nb_sky` | Présence du ciel | `pourcentage_sky` |
+| Arbre | `nb_tree` | Présence d’arbres | `pourcentage_tree` |
+| Mur | `nb_wall` | Présence de murs | `pourcentage_wall` |
+| Bâtiment | `nb_building` | Présence de bâtiments | `pourcentage_building` |
+| Plante | `nb_plant` | Présence de plantes | `pourcentage_plant` |
+| Sol | `nb_floor` | Présence d’un sol au sens de la classe `floor` | `pourcentage_floor` |
+| Herbe | `nb_grass` | Présence d’herbe | `pourcentage_grass` |
+| Panneau | `nb_signboard` | Nombre de panneaux détectés | `pourcentage_signboard` |
+| Trottoir | `nb_sidewalk` | Présence de trottoirs | `pourcentage_sidewalk` |
 
-La catégorie est retenue sur une photo lorsque son `score_max` dépasse strictement le seuil choisi. Les deux variables valent zéro pour une catégorie absente ou écartée sur une photo analysée. Le seuil s’applique au couple photo–catégorie. Le comptage et la surface proviennent des masques calculés dans le notebook 03. Le fichier JSON associé au CSV fixe le seuil, la liste des catégories et l’ordre des entrées.
+Un comptage est un entier positif ou nul. Une présence vaut 1 si la catégorie est retenue, sinon 0. Une surface est le pourcentage de l’image couvert par les masques de la catégorie, exprimé de 0 à 100.
+
+Le notebook 04 retient une catégorie sur une photo quand le score maximal de ses masques dépasse strictement **0,50** pour cet export. Il reprend alors le comptage et la surface agrégés par le notebook 03 pour ce couple photo–catégorie. Les deux colonnes valent zéro pour une catégorie absente ou écartée. Si les réglages du notebook 04 changent, le JSON associé à chaque CSV donne le seuil, les catégories et l’ordre exact des entrées.
