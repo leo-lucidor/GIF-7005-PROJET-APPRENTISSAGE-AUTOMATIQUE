@@ -52,6 +52,22 @@ La première cellule du notebook 04 utilise par défaut le CSV des 5 000 photos.
 
 Le script exécute le notebook 01, le 02 sur la plage 1 à 5 000, la section OneFormer complète du 03, puis le 04. Chaque étape attend la fin de la précédente. La commande s’arrête si une cellule échoue ou si les résultats sont incomplets. Elle enregistre une copie des notebooks exécutés dans `DATASET/fivek_notebooks_executes` et le dataset final dans `DATASET/fivek_final`.
 
+## Tester le dataset avec l’interface
+
+Télécharge depuis le Drive le CSV final et son JSON, puis place-les dans `DATASET/fivek_final`. Lance ensuite l’interface.
+
+```bash
+.venv/bin/streamlit run app_test_dataset.py
+```
+
+L’onglet « Aperçu » contrôle la cohérence du dataset et montre la distribution des cibles par expert et leurs corrélations avec les entrées. L’onglet « Évaluation » entraîne les modèles choisis sur une partition groupée par `photo_id`, ou en validation croisée, et affiche MAE, RMSE, R² et biais par cible et par expert. L’onglet « Prédiction par photo » compare les valeurs réelles et prédites pour les cinq experts d’une photo du test. Le CSV peut aussi être téléversé depuis la barre latérale.
+
+Le modèle de référence `Moyenne globale` prédit la moyenne d’entraînement des trois cibles. `Moyenne par expert` et deux régressions ridge servent de points de comparaison. Pour ajouter un modèle, écris une classe avec `fit(X, y)` et `predict(X)` dans [fivek_modeles.py](fivek_modeles.py) et ajoute-la à `MODELES`. Elle apparaît alors dans l’interface. La même évaluation est disponible sans interface.
+
+```bash
+.venv/bin/python fivek_evaluation.py DATASET/fivek_final/fivek_0001_5000_oneformer_top10_seuil0p5.csv
+```
+
 ## Récupérer davantage de TIFF
 
 Cette commande récupère les rendus de l’expert C pour les 100 premières photos et réutilise les fichiers déjà présents.

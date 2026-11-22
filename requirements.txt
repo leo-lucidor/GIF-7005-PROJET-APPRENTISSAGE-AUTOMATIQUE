@@ -6,3 +6,6 @@ pandas==2.3.3
 rawpy==0.27.1
 scipy==1.15.3
 tifffile==2025.5.10
+plotly==6.3.0
+scikit-learn==1.7.2
+streamlit==1.50.0
