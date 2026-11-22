@@ -2,7 +2,7 @@
 
 Lancer depuis le dossier du projet :
 
-    streamlit run app_test_dataset.py
+    streamlit run interface/app_test_dataset.py
 """
 
 from __future__ import annotations

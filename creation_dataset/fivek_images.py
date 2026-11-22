@@ -18,7 +18,7 @@ import rawpy
 import tifffile
 from scipy.optimize import brentq
 
-DATASET_DIR = Path(__file__).resolve().parent / "DATASET"
+DATASET_DIR = Path(__file__).resolve().parents[1] / "DATASET"
 RAW_DIR = DATASET_DIR / "fivek_dataset" / "raw_photos"
 EXPERT_TIFF_DIR = Path(
     os.environ.get("FIVEK_TIFF_DIR", DATASET_DIR / "fivek_rendus_experts")

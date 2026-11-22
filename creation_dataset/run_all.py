@@ -8,7 +8,8 @@ from tempfile import TemporaryDirectory
 from jupyter_client import KernelManager
 
 
-PROJECT_DIR = Path(__file__).resolve().parent
+NOTEBOOK_DIR = Path(__file__).resolve().parent
+PROJECT_DIR = NOTEBOOK_DIR.parent
 REPORT_DIR = PROJECT_DIR / "DATASET" / "fivek_notebooks_executes"
 STEPS = (
     ("01_exploration_et_preparation_fivek.ipynb", "", ""),
@@ -63,7 +64,7 @@ def run_cell(client, source, outputs):
 
 
 def run_notebook(filename, section, validation):
-    notebook = json.loads((PROJECT_DIR / filename).read_text(encoding="utf-8"))
+    notebook = json.loads((NOTEBOOK_DIR / filename).read_text(encoding="utf-8"))
     if section:
         notebook["cells"] = [cell for cell in notebook["cells"] if cell["id"].startswith(section)]
     cells = [cell for cell in notebook["cells"] if cell["cell_type"] == "code"]
@@ -73,7 +74,7 @@ def run_notebook(filename, section, validation):
     manager = KernelManager(kernel_name="python3")
     # Le calcul utilise le même Python que run_all.py.
     manager.kernel_spec.argv = [sys.executable, "-m", "ipykernel_launcher", "-f", "{connection_file}"]
-    manager.start_kernel(cwd=PROJECT_DIR)
+    manager.start_kernel(cwd=NOTEBOOK_DIR)
     client = manager.client()
     try:
         client.start_channels()

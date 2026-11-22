@@ -6,7 +6,7 @@ recommande le dictionnaire des variables, pour éviter qu’une même photo se t
 
 Utilisation en ligne de commande :
 
-    python fivek_evaluation.py DATASET/fivek_final/fivek_0001_5000_oneformer_top10_seuil0p5.csv
+    python interface/fivek_evaluation.py DATASET/fivek_final/fivek_0001_5000_oneformer_top10_seuil0p5.csv
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ import pandas as pd
 from fivek_modeles import MODELES, creer_modele
 
 
-PROJECT_DIR = Path(__file__).resolve().parent
+PROJECT_DIR = Path(__file__).resolve().parents[1]
 DOSSIER_FINAL = PROJECT_DIR / "DATASET" / "fivek_final"
 IDENTIFIANTS = ["photo_id", "expert"]
 CIBLES = ["delta_luminosite", "delta_contraste", "delta_chroma"]
