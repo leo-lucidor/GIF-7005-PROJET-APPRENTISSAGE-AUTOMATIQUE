@@ -73,6 +73,17 @@ Le modèle de référence `Moyenne globale` prédit la moyenne d’entraînement
 .venv/bin/python interface/fivek_evaluation.py DATASET/fivek_final/fivek_0001_5000_oneformer_top10_seuil0p5.csv
 ```
 
+### Retoucher une nouvelle photo
+
+L’onglet « Retoucher une photo » applique un modèle à une photo qui n’a pas été retouchée. Glisse-dépose un RAW (DNG, CR2, NEF, ARW…) ou, à défaut, un JPEG, PNG ou TIFF. L’application suit ces étapes :
+
+1. Un RAW est développé avec les mêmes réglages LibRaw que le dataset. Les autres images sont lues avec leur profil ICC, ou en sRGB par défaut.
+2. Elle mesure les 40 entrées calculées sur le DNG, avec le même code que le dataset. Les entrées OneFormer sont calculées avec le checkpoint du notebook 03 si PyTorch et Transformers sont installés. Sinon, elles prennent la médiane du dataset.
+3. Elle entraîne le modèle choisi sur tout le dataset et prédit les trois `delta_*` pour l’expert choisi, ou leur moyenne sur les cinq experts.
+4. Elle applique un gain et un décalage de clarté pour viser la luminosité et le contraste prédits, puis un gain sur `a*` et `b*` pour viser le chroma.
+
+L’onglet montre la photo avant et après, les mesures avant, ciblées et obtenues, et permet de télécharger le résultat en JPEG ou en TIFF 16 bits. Le modèle a appris sur des RAW sans retouche, donc un JPEG déjà traité par l’appareil donne une correction moins fiable. La logique est dans [fivek_retouche.py](interface/fivek_retouche.py).
+
 ## Récupérer davantage de TIFF
 
 Cette commande récupère les rendus de l’expert C pour les 100 premières photos et réutilise les fichiers déjà présents.

@@ -28,6 +28,7 @@ from fivek_evaluation import (
     partition_par_photo,
 )
 from fivek_modeles import MODELES, creer_modele
+import fivek_retouche as retouche
 
 
 st.set_page_config(page_title="Test du dataset FiveK", layout="wide")
@@ -107,7 +108,9 @@ else:
     n_plis = st.sidebar.slider("Nombre de plis", 2, 10, 5)
 st.sidebar.caption("Les cinq retouches d’une photo restent toujours dans la même partition (groupement par `photo_id`).")
 
-onglet_apercu, onglet_eval, onglet_photo = st.tabs(["Aperçu du dataset", "Évaluation des modèles", "Prédiction par photo"])
+onglet_apercu, onglet_eval, onglet_photo, onglet_retouche = st.tabs(
+    ["Aperçu du dataset", "Évaluation des modèles", "Prédiction par photo", "Retoucher une photo"]
+)
 
 # ---------------------------------------------------------------- Aperçu
 with onglet_apercu:
@@ -237,3 +240,126 @@ with onglet_photo:
                          x="expert", y="valeur", color="série", barmode="group")
             fig.update_layout(height=300, margin=dict(l=10, r=10, t=10, b=10), legend_title=None)
             st.plotly_chart(fig, width="stretch")
+
+# ---------------------------------------------------------------- Retouche d’une nouvelle photo
+@st.cache_resource(show_spinner="Entraînement du modèle sur tout le dataset…")
+def modele_entraine(source: str, nb_lignes: int, nom_modele: str, _ds):
+    X = _ds.donnees[["expert", *_ds.entrees]]
+    return creer_modele(nom_modele).fit(X, _ds.donnees[_ds.cibles])
+
+
+@st.cache_resource(show_spinner="Lecture et mesure de la photo…", max_entries=3)
+def photo_mesuree(contenu: bytes, nom: str):
+    return retouche.mesurer_photo(retouche.lire_photo(contenu, nom))
+
+
+@st.cache_data(show_spinner="Analyse de la scène avec OneFormer…", max_entries=3)
+def mesures_oneformer(contenu: bytes, nom: str, _photo, categories_json: str, seuil: float):
+    return retouche.mesurer_oneformer(_photo, json.loads(categories_json), seuil)
+
+
+with onglet_retouche:
+    st.markdown(
+        "Dépose une photo non retouchée. L’application mesure ses entrées, prédit les écarts de "
+        "luminosité, de contraste et de chroma d’un expert, puis applique la correction."
+    )
+    if list(ds.cibles) != list(retouche.CIBLES_PAR_MESURE.values()):
+        st.warning(f"La retouche attend les cibles {list(retouche.CIBLES_PAR_MESURE.values())}.")
+        st.stop()
+
+    colonne_gauche, colonne_droite = st.columns([2, 1])
+    with colonne_droite:
+        defaut = "Ridge · toutes les entrées + expert"
+        nom_modele = st.selectbox(
+            "Modèle", list(MODELES), index=list(MODELES).index(defaut) if defaut in MODELES else 0,
+            key="modele_retouche",
+        )
+        styles = ["Moyenne des 5 experts", *[f"Expert {e}" for e in sorted(d["expert"].unique())]]
+        style = st.radio("Style de retouche", styles, index=min(3, len(styles) - 1), key="style_retouche")
+        categories = ds.schema.get("categories") or []
+        utiliser_oneformer = False
+        if categories:
+            if retouche.oneformer_installe():
+                utiliser_oneformer = st.checkbox(
+                    "Analyser la scène avec OneFormer", value=True,
+                    help="Télécharge le checkpoint au premier usage. Sinon, les entrées OneFormer "
+                         "prennent la médiane du dataset.",
+                )
+            else:
+                st.caption("PyTorch et Transformers absents : les entrées OneFormer prennent la médiane du dataset.")
+    with colonne_gauche:
+        fichier = st.file_uploader(
+            "Photo à retoucher",
+            type=[*retouche.EXTENSIONS_RAW, *retouche.EXTENSIONS_IMAGE],
+            help="RAW (DNG, CR2, NEF, ARW…) de préférence, ou JPEG, PNG, TIFF.",
+        )
+
+    if fichier is None:
+        st.info("Glisser-déposer une photo ci-dessus pour lancer la retouche.")
+        st.stop()
+
+    contenu, nom = fichier.getvalue(), fichier.name
+    try:
+        mesuree = photo_mesuree(contenu, nom)
+    except Exception as erreur:
+        st.error(f"Impossible de lire la photo : {erreur}")
+        st.stop()
+    if mesuree.photo.origine != "raw":
+        st.warning(
+            "Le modèle a appris sur des RAW développés sans retouche par LibRaw. Un JPEG ou un PNG a déjà "
+            "été traité par l’appareil, donc la correction prédite est moins fiable."
+        )
+
+    mesures = dict(mesuree.entrees)
+    if utiliser_oneformer:
+        try:
+            mesures.update(mesures_oneformer(
+                contenu, nom, mesuree.photo, json.dumps(categories),
+                float(ds.schema.get("seuil_score_max_strict", 0.5)),
+            ))
+        except Exception as erreur:
+            st.warning(f"OneFormer indisponible ({erreur}). Médiane du dataset utilisée.")
+    entrees_photo, imputees = retouche.completer_entrees(mesures, ds.entrees, d)
+
+    modele = modele_entraine(ds.source, len(d), nom_modele, ds)
+    experts = sorted(d["expert"].unique())
+    par_expert = retouche.predire_deltas(modele, entrees_photo, experts, ds.cibles)
+    deltas = par_expert.mean() if style.startswith("Moyenne") else par_expert.loc[style.split()[-1]]
+
+    with st.spinner("Application de la retouche…"):
+        resultat = retouche.appliquer_retouche(mesuree, deltas.to_dict())
+
+    avant = retouche.apercu_srgb(mesuree.photo.rgb, mesuree.photo.profil)
+    apres = retouche.apercu_srgb(resultat.rgb, retouche.images.srgb_profile)
+    colonne_avant, colonne_apres = st.columns(2)
+    colonne_avant.image(avant, caption="Avant · photo d’origine", width="stretch")
+    colonne_apres.image(apres, caption=f"Après · {style} · {nom_modele}", width="stretch")
+
+    base = {m: mesuree.entrees[f"{m}_base"] for m in retouche.MESURES}
+    bilan = pd.DataFrame({
+        "Avant": base,
+        "Δ prédit": {m: float(deltas[c]) for m, c in retouche.CIBLES_PAR_MESURE.items()},
+        "Cible": resultat.cibles,
+        "Obtenu": resultat.obtenu,
+    })
+    bilan.index = ["Luminosité", "Contraste", "Chroma"]
+    st.dataframe(bilan.style.format("{:+.4f}", subset=["Δ prédit"]).format("{:.4f}", subset=["Avant", "Cible", "Obtenu"]),
+                 width="stretch")
+    st.caption(
+        f"Clarté × {resultat.gain:.3f} {resultat.decalage:+.3f} · chroma × {resultat.gain_chroma:.3f}. "
+        "L’écart entre cible et obtenu vient des tons écrêtés et des couleurs hors gamut sRGB."
+    )
+
+    base_nom = Path(nom).stem
+    colonne_jpeg, colonne_tiff = st.columns(2)
+    colonne_jpeg.download_button("Télécharger la photo retouchée (JPEG)", retouche.encoder_jpeg(resultat.rgb),
+                                 file_name=f"{base_nom}_retouche.jpg", mime="image/jpeg", width="stretch")
+    colonne_tiff.download_button("Télécharger en TIFF 16 bits", retouche.encoder_tiff16(resultat.rgb),
+                                 file_name=f"{base_nom}_retouche.tif", mime="image/tiff", width="stretch")
+
+    with st.expander("Écarts prédits pour chaque expert"):
+        st.dataframe(par_expert.rename(columns=LIBELLES).style.format("{:+.4f}"), width="stretch")
+    with st.expander("Entrées mesurées sur la photo"):
+        if imputees:
+            st.caption(f"{len(imputees)} entrée(s) remplacée(s) par la médiane du dataset : {', '.join(imputees)}")
+        st.dataframe(entrees_photo.rename("valeur").to_frame(), width="stretch")
