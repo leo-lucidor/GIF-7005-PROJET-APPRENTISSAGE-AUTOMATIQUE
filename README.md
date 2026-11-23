@@ -3,7 +3,7 @@
 Le notebook d’exploration examine les photos du FiveK et les retouches de cinq experts. Il mesure la luminosité, le contraste et le chroma et montre comment appliquer ces corrections à une photo de départ en Python. Le notebook de génération produit la table d’apprentissage.
 
 - `creation_dataset/` contient les quatre notebooks, les scripts de génération et le dictionnaire des variables.
-- `interface/` contient l’application Streamlit, les modèles de référence et leur évaluation.
+- `interface/` contient l’application Streamlit, avec la page de retouche, les modèles de référence et leur évaluation.
 - `DATASET/` reste à la racine du dépôt et sert aux deux dossiers. Les commandes ci-dessous se lancent depuis la racine.
 
 ## Reproduire l’exploration
@@ -62,10 +62,10 @@ Place le CSV final et son JSON dans `DATASET/fivek_final` si tu les as récupér
 
 ```bash
 .venv/bin/python -m pip install -r interface/requirements.txt
-.venv/bin/python -m streamlit run interface/app_test_dataset.py
+.venv/bin/python -m streamlit run interface/app.py
 ```
 
-L’onglet « Aperçu » contrôle la cohérence du dataset et montre la distribution des cibles par expert et leurs corrélations avec les entrées. L’onglet « Évaluation » entraîne les modèles choisis sur une partition groupée par `photo_id`, ou en validation croisée, et affiche MAE, RMSE, R² et biais par cible et par expert. L’onglet « Prédiction par photo » compare les valeurs réelles et prédites pour les cinq experts d’une photo du test. Le CSV peut aussi être téléversé depuis la barre latérale.
+La page d’accueil « Retoucher une photo » est décrite plus bas. La page « Test du dataset », accessible par le menu en haut, regroupe trois onglets. L’onglet « Aperçu » contrôle la cohérence du dataset et montre la distribution des cibles par expert et leurs corrélations avec les entrées. L’onglet « Évaluation » entraîne les modèles choisis sur une partition groupée par `photo_id`, ou en validation croisée, et affiche MAE, RMSE, R² et biais par cible et par expert. L’onglet « Prédiction par photo » compare les valeurs réelles et prédites pour les cinq experts d’une photo du test. Le CSV peut aussi être téléversé depuis la barre latérale.
 
 Le modèle de référence `Moyenne globale` prédit la moyenne d’entraînement des trois cibles. `Moyenne par expert` et deux régressions ridge servent de points de comparaison. Pour ajouter un modèle, écris une classe avec `fit(X, y)` et `predict(X)` dans [fivek_modeles.py](interface/fivek_modeles.py) et ajoute-la à `MODELES`. Elle apparaît alors dans l’interface. La même évaluation est disponible sans interface.
 
@@ -75,14 +75,16 @@ Le modèle de référence `Moyenne globale` prédit la moyenne d’entraînement
 
 ### Retoucher une nouvelle photo
 
-L’onglet « Retoucher une photo » applique un modèle à une photo qui n’a pas été retouchée. Glisse-dépose un RAW (DNG, CR2, NEF, ARW…) ou, à défaut, un JPEG, PNG ou TIFF. L’application suit ces étapes :
+La page d’accueil fonctionne comme une interface client. On glisse-dépose une photo non retouchée, on choisit un style, et la photo retouchée s’affiche avec un bouton de téléchargement en JPEG ou en TIFF 16 bits. Un RAW (DNG, CR2, NEF, ARW…) donne le résultat le plus fidèle. Un JPEG, PNG ou TIFF est aussi accepté.
+
+Les réglages par défaut sont ceux du dataset FiveK. La page utilise `fivek_0001_5000_oneformer_top10_seuil0p5.csv` et son JSON, ou à défaut le premier CSV de `DATASET/fivek_final`. Elle entraîne le modèle « Ridge · toutes les entrées + expert » sur toutes les lignes, une seule fois par session. Le style par défaut est celui de l’expert C. Le dataset et le modèle se changent dans « Réglages avancés ».
 
 1. Un RAW est développé avec les mêmes réglages LibRaw que le dataset. Les autres images sont lues avec leur profil ICC, ou en sRGB par défaut.
-2. Elle mesure les 40 entrées calculées sur le DNG, avec le même code que le dataset. Les entrées OneFormer sont calculées avec le checkpoint du notebook 03 si PyTorch et Transformers sont installés. Sinon, elles prennent la médiane du dataset.
-3. Elle entraîne le modèle choisi sur tout le dataset et prédit les trois `delta_*` pour l’expert choisi, ou leur moyenne sur les cinq experts.
-4. Elle applique un gain et un décalage de clarté pour viser la luminosité et le contraste prédits, puis un gain sur `a*` et `b*` pour viser le chroma.
+2. La page mesure les 40 entrées calculées sur le DNG, avec le même code que le dataset. Les entrées OneFormer sont calculées avec le checkpoint du notebook 03 si PyTorch et Transformers sont installés. Sinon, elles prennent la médiane du dataset.
+3. Le modèle prédit les trois `delta_*` pour l’expert choisi, ou leur moyenne sur les cinq experts.
+4. Un gain et un décalage de clarté visent la luminosité et le contraste prédits, puis un gain sur `a*` et `b*` vise le chroma.
 
-L’onglet montre la photo avant et après, les mesures avant, ciblées et obtenues, et permet de télécharger le résultat en JPEG ou en TIFF 16 bits. Le modèle a appris sur des RAW sans retouche, donc un JPEG déjà traité par l’appareil donne une correction moins fiable. La logique est dans [fivek_retouche.py](interface/fivek_retouche.py).
+« Détails de la retouche » donne les mesures avant, ciblées et obtenues, et les écarts prédits pour chaque expert. Le modèle a appris sur des RAW sans retouche, donc un JPEG déjà traité par l’appareil donne une correction moins fiable. [Page de retouche](interface/page_retouche.py) · [Calculs](interface/fivek_retouche.py)
 
 ## Récupérer davantage de TIFF
 
