@@ -1,17 +1,7 @@
-"""Chargement du dataset final et évaluation des modèles du FiveK.
-
-Les partitions regroupent les cinq retouches d’une photo par `photo_id`, comme le
-recommande le dictionnaire des variables, pour éviter qu’une même photo se trouve
-à la fois à l’entraînement et au test.
-
-Utilisation en ligne de commande :
-
-    python interface/fivek_evaluation.py DATASET/fivek_final/fivek_0001_5000_oneformer_top10_seuil0p5.csv
-"""
+"""Chargement du dataset, partitions par photo et métriques FiveK."""
 
 from __future__ import annotations
 
-import argparse
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -19,11 +9,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from fivek_modeles import MODELES, creer_modele
-
-
 PROJECT_DIR = Path(__file__).resolve().parents[1]
 DOSSIER_FINAL = PROJECT_DIR / "DATASET" / "fivek_final"
+DATASET_PAR_DEFAUT = DOSSIER_FINAL / "fivek_0001_5000_oneformer_top10_seuil0p5.csv"
 IDENTIFIANTS = ["photo_id", "expert"]
 CIBLES = ["delta_luminosite", "delta_contraste", "delta_chroma"]
 EXPERTS = ["A", "B", "C", "D", "E"]
@@ -36,10 +24,6 @@ class DatasetFiveK:
     cibles: list[str]
     schema: dict = field(default_factory=dict)
     source: str = ""
-
-
-def lister_datasets(dossier: Path = DOSSIER_FINAL) -> list[Path]:
-    return sorted(dossier.glob("*.csv")) if dossier.is_dir() else []
 
 
 def charger_dataset(csv, schema=None, source: str = "") -> DatasetFiveK:
@@ -142,34 +126,24 @@ def metriques(vrai: np.ndarray, predit: np.ndarray, cibles: list[str]) -> pd.Dat
 
 @dataclass
 class ResultatEvaluation:
-    modele: str
     metriques: pd.DataFrame
     predictions: pd.DataFrame
 
 
-def evaluer(ds: DatasetFiveK, nom_modele: str, entrainement, test) -> ResultatEvaluation:
-    """Entraîne un modèle sur `entrainement` et l’évalue sur `test` (masques booléens)."""
-    d = ds.donnees
-    X = d[["expert", *ds.entrees]]
-    y = d[ds.cibles]
-    modele = creer_modele(nom_modele).fit(X[entrainement], y[entrainement])
-    predit = np.asarray(modele.predict(X[test]), dtype=float)
-    if predit.shape != (int(test.sum()), len(ds.cibles)):
-        raise ValueError(f"{nom_modele} renvoie une prédiction de forme {predit.shape}.")
-    predictions = d.loc[test, IDENTIFIANTS + ds.cibles].reset_index(drop=True)
-    for i, cible in enumerate(ds.cibles):
-        predictions[f"pred_{cible}"] = predit[:, i]
-    return ResultatEvaluation(nom_modele, metriques(y[test].to_numpy(), predit, ds.cibles), predictions)
-
-
-def evaluer_validation_croisee(ds: DatasetFiveK, nom_modele: str, n_plis: int = 5, graine: int = 0):
-    """Moyenne et écart-type des métriques sur des plis groupés par photo."""
-    tables = [
-        evaluer(ds, nom_modele, entrainement, test).metriques
-        for entrainement, test in plis_par_photo(ds.donnees, n_plis, graine)
-    ]
-    empile = pd.concat(tables, keys=range(len(tables)), names=["pli"])
-    return empile.groupby("cible").mean().reindex(ds.cibles), empile.groupby("cible").std().reindex(ds.cibles)
+def evaluer_predictions(donnees_test, predictions, cibles=CIBLES) -> ResultatEvaluation:
+    """Calcule les métriques après appariement par photo et expert."""
+    colonnes_predites = [f"pred_{cible}" for cible in cibles]
+    if list(predictions.columns) != IDENTIFIANTS + colonnes_predites:
+        raise ValueError("Les prédictions doivent contenir les identifiants et les trois cibles prédites.")
+    if predictions.duplicated(IDENTIFIANTS).any() or len(predictions) != len(donnees_test):
+        raise ValueError("Le nombre de paires uniques ne correspond pas au test.")
+    table = donnees_test[IDENTIFIANTS + cibles].merge(
+        predictions, on=IDENTIFIANTS, how="left", validate="one_to_one",
+    )
+    predit = table[colonnes_predites].to_numpy(dtype=float)
+    if not np.isfinite(predit).all():
+        raise ValueError("Les paires du test doivent toutes avoir une prédiction finie.")
+    return ResultatEvaluation(metriques(table[cibles].to_numpy(), predit, cibles), table)
 
 
 def metriques_par_expert(resultat: ResultatEvaluation, cibles: list[str]) -> pd.DataFrame:
@@ -179,30 +153,3 @@ def metriques_par_expert(resultat: ResultatEvaluation, cibles: list[str]) -> pd.
         for expert, g in p.groupby("expert")
     }
     return pd.concat(tables, names=["expert"])
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("csv", nargs="?", help="CSV final du notebook 04 (par défaut, le premier de DATASET/fivek_final).")
-    parser.add_argument("--part-test", type=float, default=0.2)
-    parser.add_argument("--graine", type=int, default=0)
-    parser.add_argument("--modeles", nargs="*", default=list(MODELES), help="Noms des modèles à évaluer.")
-    args = parser.parse_args()
-
-    chemin = Path(args.csv) if args.csv else next(iter(lister_datasets()), None)
-    if chemin is None:
-        parser.error(f"Aucun CSV dans {DOSSIER_FINAL}. Indiquer le chemin du dataset final.")
-    ds = charger_dataset(chemin)
-    print(f"{chemin.name} · {len(ds.donnees)} lignes · {ds.donnees['photo_id'].nunique()} photos · "
-          f"{len(ds.entrees)} entrées · cibles {', '.join(ds.cibles)}")
-    print(controles_dataset(ds).to_string(index=False))
-    entrainement, test = partition_par_photo(ds.donnees, args.part_test, args.graine)
-    print(f"\nEntraînement {entrainement.sum()} lignes · test {test.sum()} lignes (groupé par photo)\n")
-    for nom in args.modeles:
-        resultat = evaluer(ds, nom, entrainement, test)
-        print(f"== {nom}")
-        print(resultat.metriques.round(4).to_string(), "\n")
-
-
-if __name__ == "__main__":
-    main()

@@ -3,8 +3,9 @@
 Le notebook d’exploration examine les photos du FiveK et les retouches de cinq experts. Il mesure la luminosité, le contraste et le chroma et montre comment appliquer ces corrections à une photo de départ en Python. Le notebook de génération produit la table d’apprentissage.
 
 - `creation_dataset/` contient les quatre notebooks, les scripts de génération et le dictionnaire des variables.
-- `interface/` contient l’application Streamlit, avec la page de retouche, les modèles de référence et leur évaluation.
-- `DATASET/` reste à la racine du dépôt et sert aux deux dossiers. Les commandes ci-dessous se lancent depuis la racine.
+- `interface/` contient la page Streamlit de retouche.
+- `modeles/` contient les outils communs et un dossier par méthode. Le dossier `moyenne/` contient le code des variantes par moyenne et le modèle par expert entraîné.
+- `DATASET/` reste à la racine du dépôt et contient les données de génération et d’entraînement. Les commandes ci-dessous se lancent depuis la racine.
 
 ## Reproduire l’exploration
 
@@ -56,35 +57,28 @@ La première cellule du notebook 04 utilise par défaut le CSV des 5 000 photos.
 
 Le script exécute le notebook 01, le 02 sur la plage 1 à 5 000, la section OneFormer complète du 03, puis le 04. Chaque étape attend la fin de la précédente. La commande s’arrête si une cellule échoue ou si les résultats sont incomplets. Elle enregistre une copie des notebooks exécutés dans `DATASET/fivek_notebooks_executes` et le dataset final dans `DATASET/fivek_final`.
 
-## Tester le dataset avec l’interface
+## Retoucher une photo
 
-Place le CSV final et son JSON dans `DATASET/fivek_final` si tu les as récupérés depuis le Drive. Installe les dépendances de l’interface dans l’environnement Python 3.10 du projet, puis lance-la.
+Installe les dépendances dans l’environnement Python 3.10 du projet, puis lance l’interface.
 
 ```bash
 .venv/bin/python -m pip install -r interface/requirements.txt
 .venv/bin/python -m streamlit run interface/app.py
 ```
 
-La page d’accueil « Retoucher une photo » est décrite plus bas. La page « Test du dataset », accessible par le menu en haut, regroupe trois onglets. L’onglet « Aperçu » contrôle la cohérence du dataset et montre la distribution des cibles par expert et leurs corrélations avec les entrées. L’onglet « Évaluation » entraîne les modèles choisis sur une partition groupée par `photo_id`, ou en validation croisée, et affiche MAE, RMSE, R² et biais par cible et par expert. L’onglet « Prédiction par photo » compare les valeurs réelles et prédites pour les cinq experts d’une photo du test. Le CSV peut aussi être téléversé depuis la barre latérale.
+Choisis un modèle et, quand il prend en charge les styles, un expert. Dépose une photo pour afficher l’avant/après et télécharger le résultat en JPEG. L’interface découvre les archives dans le sous-dossier `entraines/` de chaque méthode. Un RAW est développé avec les mêmes réglages LibRaw que le dataset. JPEG, PNG et TIFF sont aussi acceptés.
 
-Le modèle de référence `Moyenne globale` prédit la moyenne d’entraînement des trois cibles. `Moyenne par expert` et deux régressions ridge servent de points de comparaison. Pour ajouter un modèle, écris une classe avec `fit(X, y)` et `predict(X)` dans [fivek_modeles.py](interface/fivek_modeles.py) et ajoute-la à `MODELES`. Elle apparaît alors dans l’interface. La même évaluation est disponible sans interface.
+## Entraîner et publier un modèle
 
-```bash
-.venv/bin/python interface/fivek_evaluation.py DATASET/fivek_final/fivek_0001_5000_oneformer_top10_seuil0p5.csv
-```
+Chaque méthode a un notebook d’entraînement et un notebook d’évaluation dans son dossier. Installe les dépendances de `creation_dataset/requirements.txt` et `interface/requirements.txt` dans le même environnement Python 3.10 pour utiliser les notebooks et charger les archives.
 
-### Retoucher une nouvelle photo
+Le [guide d’ajout d’un modèle](modeles/README.md) décrit la structure d’un dossier et le format du ZIP. Le dossier [Moyenne](modeles/moyenne/) contient un exemple complet, avec le [notebook d’entraînement](modeles/moyenne/entrainement.ipynb) et le [modèle publié](modeles/moyenne/entraines/moyenne-par-expert.zip).
 
-La page d’accueil fonctionne comme une interface client. On glisse-dépose une photo non retouchée, on choisit un style, et la photo retouchée s’affiche avec un bouton de téléchargement en JPEG ou en TIFF 16 bits. Un RAW (DNG, CR2, NEF, ARW…) donne le résultat le plus fidèle. Un JPEG, PNG ou TIFF est aussi accepté.
+## Évaluer les modèles
 
-Les réglages par défaut sont ceux du dataset FiveK. La page utilise `fivek_0001_5000_oneformer_top10_seuil0p5.csv` et son JSON, ou à défaut le premier CSV de `DATASET/fivek_final`. Elle entraîne le modèle « Ridge · toutes les entrées + expert » sur toutes les lignes, une seule fois par session. Le style par défaut est celui de l’expert C. Le dataset et le modèle se changent dans « Réglages avancés ».
+Le [notebook d’évaluation de la Moyenne](modeles/moyenne/evaluation.ipynb) présente le détail des scores de validation croisée, les erreurs par expert et les exemples difficiles. Il lit les résultats déjà publiés dans le ZIP.
 
-1. Un RAW est développé avec les mêmes réglages LibRaw que le dataset. Les autres images sont lues avec leur profil ICC, ou en sRGB par défaut.
-2. La page mesure les 40 entrées calculées sur le DNG, avec le même code que le dataset. Les entrées OneFormer sont calculées avec le checkpoint du notebook 03 si PyTorch et Transformers sont installés. Sinon, elles prennent la médiane du dataset.
-3. Le modèle prédit les trois `delta_*` pour l’expert choisi, ou leur moyenne sur les cinq experts.
-4. Un gain et un décalage de clarté visent la luminosité et le contraste prédits, puis un gain sur `a*` et `b*` vise le chroma.
-
-« Détails de la retouche » donne les mesures avant, ciblées et obtenues, et les écarts prédits pour chaque expert. Le modèle a appris sur des RAW sans retouche, donc un JPEG déjà traité par l’appareil donne une correction moins fiable. [Page de retouche](interface/page_retouche.py) · [Calculs](interface/fivek_retouche.py)
+Le [notebook 05](modeles/05_evaluation_modeles.ipynb) réunit les scores des modèles sur le même test. Par défaut, le test de référence réserve 20 % des photos avec la graine 0. Le notebook vérifie l’empreinte du CSV et toutes les paires photo–expert.
 
 ## Récupérer davantage de TIFF
 

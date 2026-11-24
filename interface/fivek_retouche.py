@@ -4,8 +4,8 @@ Chaîne appliquée à une photo téléversée :
 
 1. Lecture de l’image. Un RAW est développé avec les mêmes réglages LibRaw que le
    dataset. Un JPEG, PNG ou TIFF est lu avec son profil ICC, ou en sRGB par défaut.
-2. Mesure des 40 entrées « DNG » du dataset en CIELAB (luminosité, contraste,
-   chroma, dimensions et 35 variables candidates).
+2. Mesure en CIELAB de la luminosité, du contraste et du chroma. Les 35
+   variables candidates sont calculées si le modèle les utilise.
 3. Entrées OneFormer : calculées avec le checkpoint du projet si PyTorch et
    Transformers sont installés, sinon remplacées par la médiane du dataset.
 4. Prédiction des trois écarts `delta_*` pour le style d’expert choisi.
@@ -39,12 +39,6 @@ from fivek_features import FEATURE_COLUMNS, measure_features  # noqa: E402
 
 EXTENSIONS_RAW = ("dng", "cr2", "cr3", "nef", "arw", "orf", "rw2", "raf", "pef", "srw")
 EXTENSIONS_IMAGE = ("jpg", "jpeg", "png", "tif", "tiff", "webp")
-ENTREES_DNG = [
-    "luminosite_base", "contraste_base", "chroma_base", "largeur_base", "hauteur_base",
-    *FEATURE_COLUMNS,
-]
-MESURES = ["luminosite", "contraste", "chroma"]
-CIBLES_PAR_MESURE = dict(zip(MESURES, ["delta_luminosite", "delta_contraste", "delta_chroma"]))
 # Bornes des cibles pour garder une correction tonale réalisable.
 BORNES_CLARTE = (0.02, 0.98)
 
@@ -53,7 +47,6 @@ BORNES_CLARTE = (0.02, 0.98)
 class PhotoChargee:
     rgb: np.ndarray
     profil: bytes
-    origine: str  # « raw » ou « image »
     nom: str
 
 
@@ -87,7 +80,7 @@ def _lire_raw(contenu: bytes, nom: str) -> PhotoChargee:
             profil = images.linear_srgb_profile
     finally:
         chemin.unlink(missing_ok=True)
-    return PhotoChargee(rgb, profil, "raw", nom)
+    return PhotoChargee(rgb, profil, nom)
 
 
 def _lire_tiff(contenu: bytes, nom: str) -> PhotoChargee | None:
@@ -99,7 +92,7 @@ def _lire_tiff(contenu: bytes, nom: str) -> PhotoChargee | None:
         profil = page.tags[34675].value if 34675 in page.tags else images.srgb_profile
         orientation = int(page.tags.valueof(274, 1))
     rgb = images.orient_rgb(np.ascontiguousarray(rgb[..., :3]), orientation)
-    return PhotoChargee(rgb, profil, "image", nom)
+    return PhotoChargee(rgb, profil, nom)
 
 
 def _lire_image(contenu: bytes, nom: str) -> PhotoChargee:
@@ -114,7 +107,7 @@ def _lire_image(contenu: bytes, nom: str) -> PhotoChargee:
     image = ImageOps.exif_transpose(image)
     profil = image.info.get("icc_profile") if image.mode == "RGB" else None
     rgb = np.asarray(image.convert("RGB"))
-    return PhotoChargee(np.ascontiguousarray(rgb), profil or images.srgb_profile, "image", nom)
+    return PhotoChargee(np.ascontiguousarray(rgb), profil or images.srgb_profile, nom)
 
 
 def lire_photo(contenu: bytes, nom: str) -> PhotoChargee:
@@ -128,8 +121,8 @@ def lire_photo(contenu: bytes, nom: str) -> PhotoChargee:
 
 
 # ---------------------------------------------------------------- Mesures
-def mesurer_photo(photo: PhotoChargee) -> PhotoMesuree:
-    """Calcule les 40 entrées DNG du dataset, sur tous les pixels."""
+def mesurer_photo(photo: PhotoChargee, *, avec_variables=True) -> PhotoMesuree:
+    """Mesure la photo sur tous ses pixels."""
     lab = images.to_lab(photo.rgb, photo.profil)
     clarte = images._normalized_lightness(lab)
     luminosite, contraste = images._measure_lab_lightness(lab)
@@ -138,14 +131,10 @@ def mesurer_photo(photo: PhotoChargee) -> PhotoMesuree:
     entrees = {
         "luminosite_base": luminosite, "contraste_base": contraste, "chroma_base": chroma,
         "largeur_base": float(largeur), "hauteur_base": float(hauteur),
-        **dict(zip(FEATURE_COLUMNS, measure_features(lab))),
     }
+    if avec_variables:
+        entrees.update(zip(FEATURE_COLUMNS, measure_features(lab)))
     return PhotoMesuree(photo, lab, clarte, entrees)
-
-
-def mesures_globales(lab: np.ndarray) -> dict:
-    luminosite, contraste = images._measure_lab_lightness(lab)
-    return {"luminosite": luminosite, "contraste": contraste, "chroma": images._mean_chroma(lab)}
 
 
 def apercu_srgb(rgb: np.ndarray, profil) -> np.ndarray:
@@ -195,7 +184,7 @@ def mesurer_oneformer(photo: PhotoChargee, categories: list[dict], seuil: float)
     _, lignes = oneformer._analyse((0, Path(photo.nom)), _Pret((image, "televersement")))
 
     detections = {
-        ligne[2]: {"type": ligne[4], "instances": ligne[5], "pourcentage": ligne[9], "score": ligne[10]}
+        ligne[2]: {"instances": ligne[5], "pourcentage": ligne[9], "score": ligne[10]}
         for ligne in lignes
     }
     valeurs = {}
@@ -212,19 +201,13 @@ def mesurer_oneformer(photo: PhotoChargee, categories: list[dict], seuil: float)
 
 
 # ---------------------------------------------------------------- Prédiction
-def completer_entrees(mesures: dict, entrees: list[str], donnees: pd.DataFrame) -> tuple[pd.Series, list[str]]:
-    """Ordonne les entrées du modèle et remplace celles qui manquent par la médiane du dataset."""
-    ligne, imputees = {}, []
-    for colonne in entrees:
-        if colonne in mesures:
-            ligne[colonne] = mesures[colonne]
-        else:
-            ligne[colonne] = float(donnees[colonne].median())
-            imputees.append(colonne)
-    return pd.Series(ligne), imputees
+def completer_entrees(mesures: dict, entrees: list[str], medianes: dict) -> pd.Series:
+    """Ordonne les entrées et complète les mesures OneFormer indisponibles."""
+    valeurs = {colonne: mesures[colonne] if colonne in mesures else medianes[colonne] for colonne in entrees}
+    return pd.Series(valeurs, dtype=float)
 
 
-def predire_deltas(modele, entrees: pd.Series, experts: list[str], cibles: list[str]) -> pd.DataFrame:
+def predire_deltas(modele, entrees: pd.Series, experts: list[str | None], cibles: list[str]) -> pd.DataFrame:
     """Une ligne de prédiction par expert, colonnes dans l’ordre de `cibles`."""
     X = pd.DataFrame([entrees.to_dict()] * len(experts))
     X.insert(0, "expert", experts)
@@ -233,45 +216,24 @@ def predire_deltas(modele, entrees: pd.Series, experts: list[str], cibles: list[
 
 
 # ---------------------------------------------------------------- Correction
-@dataclass
-class Retouche:
-    rgb: np.ndarray  # sRGB 16 bits, pleine résolution
-    gain: float
-    decalage: float
-    gain_chroma: float
-    cibles: dict
-    obtenu: dict
-
-
-def appliquer_retouche(mesuree: PhotoMesuree, deltas: dict) -> Retouche:
-    """Applique les écarts prédits à la photo mesurée.
+def appliquer_retouche(mesuree: PhotoMesuree, deltas: dict) -> np.ndarray:
+    """Applique les écarts prédits et retourne le rendu sRGB 16 bits.
 
     `deltas` contient `delta_luminosite`, `delta_contraste` et `delta_chroma`.
     """
     base = mesuree.entrees
-    cibles = {
-        "luminosite": float(np.clip(base["luminosite_base"] + deltas["delta_luminosite"], *BORNES_CLARTE)),
-        "contraste": float(np.clip(base["contraste_base"] + deltas["delta_contraste"], *BORNES_CLARTE)),
-        "chroma": float(max(0.0, base["chroma_base"] + deltas["delta_chroma"])),
-    }
-    gain, decalage = images.find_tone_parameters(mesuree.clarte, cibles["luminosite"], cibles["contraste"])
-    gain_chroma = cibles["chroma"] / base["chroma_base"] if base["chroma_base"] > 1e-6 else 1.0
-    rgb = images.render_tone_adjustment(
+    luminosite = float(np.clip(base["luminosite_base"] + deltas["delta_luminosite"], *BORNES_CLARTE))
+    contraste = float(np.clip(base["contraste_base"] + deltas["delta_contraste"], *BORNES_CLARTE))
+    chroma = float(max(0.0, base["chroma_base"] + deltas["delta_chroma"]))
+    gain, decalage = images.find_tone_parameters(mesuree.clarte, luminosite, contraste)
+    gain_chroma = chroma / base["chroma_base"] if base["chroma_base"] > 1e-6 else 1.0
+    return images.render_tone_adjustment(
         mesuree.lab, mesuree.clarte, gain, decalage, chroma_gain=gain_chroma,
     )
-    obtenu = mesures_globales(images.to_lab(rgb, images.srgb_profile))
-    return Retouche(rgb, float(gain), float(decalage), float(gain_chroma), cibles, obtenu)
 
 
 def encoder_jpeg(rgb16: np.ndarray, qualite: int = 95) -> bytes:
     rgb8 = (rgb16.astype(np.float32) / 257).round().astype(np.uint8)
     tampon = io.BytesIO()
     Image.fromarray(rgb8).save(tampon, format="JPEG", quality=qualite, icc_profile=images.srgb_profile)
-    return tampon.getvalue()
-
-
-def encoder_tiff16(rgb16: np.ndarray) -> bytes:
-    tampon = io.BytesIO()
-    tifffile.imwrite(tampon, rgb16, photometric="rgb", compression="zlib",
-                     extratags=[(34675, "B", len(images.srgb_profile), images.srgb_profile, True)])
     return tampon.getvalue()
