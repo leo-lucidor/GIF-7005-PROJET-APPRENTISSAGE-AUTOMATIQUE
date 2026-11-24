@@ -39,29 +39,44 @@ def retoucher_photo(contenu, nom, _mesuree, deltas):
 
 
 st.set_page_config(page_title="Retouche FiveK", layout="wide")
-st.title("Retouche FiveK")
+st.html(Path(__file__).with_name("style.css"))
+
+with st.container(key="introduction-photo"):
+    st.title("Retouche FiveK", anchor=False)
+    st.markdown("Ajustez automatiquement la luminosité, le contraste et les couleurs.")
 
 try:
     catalogue = lister_modeles()
     if not catalogue:
         st.info("Exécute un notebook d’entraînement dans `modeles/` pour publier un modèle.")
         st.stop()
-    colonne_modele, colonne_expert = st.columns(2)
-    chemin = colonne_modele.selectbox("Modèle", list(catalogue), format_func=catalogue.__getitem__)
-    modele, fiche = modele_enregistre(str(chemin), chemin.stat().st_mtime_ns)
 except (OSError, ValueError, BadZipFile, KeyError) as erreur:
     st.error(f"Impossible de charger le modèle. {erreur}")
     st.stop()
 
-experts = fiche["experts"]
-expert = None
-if experts:
-    expert = colonne_expert.selectbox(
-        "Expert", experts, index=experts.index("C") if "C" in experts else 0,
+with st.container(key="depot-photo"):
+    fichier = st.file_uploader(
+        "Photo à retoucher",
+        type=[*retouche.EXTENSIONS_RAW, *retouche.EXTENSIONS_IMAGE],
+        label_visibility="collapsed",
+        key="photo",
     )
-fichier = st.file_uploader(
-    "Dépose ta photo", type=[*retouche.EXTENSIONS_RAW, *retouche.EXTENSIONS_IMAGE],
-)
+
+with st.container(key="reglages-photo"):
+    colonne_modele, colonne_expert = st.columns(2)
+    chemin = colonne_modele.selectbox("Modèle", list(catalogue), format_func=catalogue.__getitem__)
+    try:
+        modele, fiche = modele_enregistre(str(chemin), chemin.stat().st_mtime_ns)
+    except (OSError, ValueError, BadZipFile, KeyError) as erreur:
+        st.error(f"Impossible de charger le modèle. {erreur}")
+        st.stop()
+    experts = fiche["experts"]
+    expert = None
+    if experts:
+        expert = colonne_expert.selectbox(
+            "Expert", experts, index=experts.index("C") if "C" in experts else 0,
+        )
+
 if fichier is None:
     st.stop()
 
@@ -88,10 +103,19 @@ except (KeyError, ValueError, RuntimeError) as erreur:
     st.stop()
 
 avant = retouche.apercu_srgb(mesuree.photo.rgb, mesuree.photo.profil)
-colonne_avant, colonne_apres = st.columns(2)
-colonne_avant.image(avant, caption="Avant", width="stretch")
-colonne_apres.image(apres, caption="Après", width="stretch")
-st.download_button(
-    "Télécharger la photo retouchée", jpeg, file_name=f"{Path(nom).stem}_retouche.jpg",
-    mime="image/jpeg", type="primary", on_click="ignore",
-)
+with st.container(key="resultat-photo"):
+    titre, action = st.columns([1, 1], vertical_alignment="center")
+    titre.header("Résultat", anchor=False)
+    action.download_button(
+        "Télécharger le JPEG", jpeg, file_name=f"{Path(nom).stem}_retouche.jpg",
+        mime="image/jpeg", type="primary", icon=":material/download:", on_click="ignore",
+    )
+    with st.container(key="comparaison-photo"):
+        colonne_avant, colonne_apres = st.columns(2)
+        for colonne, libelle, image in (
+            (colonne_avant, "Avant", avant),
+            (colonne_apres, "Après", apres),
+        ):
+            with colonne:
+                st.markdown(f"### {libelle}")
+                st.image(image, width="stretch")
