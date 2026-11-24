@@ -1,10 +1,14 @@
 """Retouche d’une photo avec un modèle FiveK entraîné à l’avance."""
 
+from base64 import b64encode
+from io import BytesIO
 from pathlib import Path
 import sys
 from zipfile import BadZipFile
 
+from PIL import Image
 import streamlit as st
+from streamlit.components.v1 import declare_component
 
 import fivek_retouche as retouche
 
@@ -13,6 +17,16 @@ if str(racine) not in sys.path:
     sys.path.insert(0, str(racine))
 
 from modeles.catalogue import charger_modele, lister_modeles
+
+
+comparateur = declare_component("comparateur", path=str(Path(__file__).with_name("comparateur")))
+
+
+def image_apercu(rgb):
+    """Encode un aperçu JPEG à transmettre au comparateur."""
+    tampon = BytesIO()
+    Image.fromarray(rgb).save(tampon, format="JPEG", quality=90)
+    return "data:image/jpeg;base64," + b64encode(tampon.getvalue()).decode("ascii")
 
 
 @st.cache_resource(show_spinner="Chargement du modèle…")
@@ -35,7 +49,7 @@ def mesurer_scene(contenu, nom, _photo, selection):
 def retoucher_photo(contenu, nom, _mesuree, deltas):
     rgb = retouche.appliquer_retouche(_mesuree, dict(deltas))
     apercu = retouche.apercu_srgb(rgb, retouche.images.srgb_profile)
-    return apercu, retouche.encoder_jpeg(rgb)
+    return image_apercu(apercu), retouche.encoder_jpeg(rgb)
 
 
 st.set_page_config(page_title="Retouche FiveK", layout="wide")
@@ -103,6 +117,7 @@ except (KeyError, ValueError, RuntimeError) as erreur:
     st.stop()
 
 avant = retouche.apercu_srgb(mesuree.photo.rgb, mesuree.photo.profil)
+hauteur, largeur = avant.shape[:2]
 with st.container(key="resultat-photo"):
     titre, action = st.columns([1, 1], vertical_alignment="center")
     titre.header("Résultat", anchor=False)
@@ -110,12 +125,9 @@ with st.container(key="resultat-photo"):
         "Télécharger le JPEG", jpeg, file_name=f"{Path(nom).stem}_retouche.jpg",
         mime="image/jpeg", type="primary", icon=":material/download:", on_click="ignore",
     )
-    with st.container(key="comparaison-photo"):
-        colonne_avant, colonne_apres = st.columns(2)
-        for colonne, libelle, image in (
-            (colonne_avant, "Avant", avant),
-            (colonne_apres, "Après", apres),
-        ):
-            with colonne:
-                st.markdown(f"### {libelle}")
-                st.image(image, width="stretch")
+    comparateur(
+        avant=image_apercu(avant),
+        apres=apres,
+        ratio=largeur / hauteur,
+        key=f"comparaison-{fichier.file_id}",
+    )

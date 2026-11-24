@@ -194,19 +194,10 @@
     border-top: 1px solid var(--fivek-line);
 }
 
-.st-key-resultat-photo h2,
-.st-key-resultat-photo h3 {
-    padding: 0;
-}
-
 .st-key-resultat-photo h2 {
+    padding: 0;
     font-size: 1.5rem;
     letter-spacing: -0.02em;
-}
-
-.st-key-resultat-photo h3 {
-    font-size: 1rem;
-    font-weight: 600;
 }
 
 .st-key-resultat-photo [data-testid="stElementContainer"]:has(> [data-testid="stDownloadButton"]) {
@@ -215,14 +206,6 @@
 
 .st-key-resultat-photo [data-testid="stDownloadButton"] button {
     min-height: 2.75rem;
-}
-
-.st-key-comparaison-photo [data-testid="stImage"] img {
-    width: 100%;
-    max-height: min(60vh, 32rem);
-    object-fit: contain;
-    border-radius: 0.75rem;
-    background: #e9eeeb;
 }
 
 @media (max-width: 560px) {

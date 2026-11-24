@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="fr">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Comparaison avant et après</title>
+    <style>
+        * { box-sizing: border-box; }
+
+        body {
+            margin: 0;
+            color: #172b24;
+            font: 600 0.9375rem system-ui, sans-serif;
+        }
+
+        .comparateur {
+            --ratio: 1;
+            --position: 50%;
+            width: min(100%, calc(34rem * var(--ratio)));
+            margin: 0 auto;
+        }
+
+        .legende {
+            display: flex;
+            justify-content: space-between;
+            padding: 0 0.25rem 0.5rem;
+        }
+
+        .photo {
+            position: relative;
+            overflow: hidden;
+            aspect-ratio: var(--ratio);
+            border-radius: 0.75rem;
+            background: #e9eeeb;
+        }
+
+        .photo img {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+        }
+
+        #apres { clip-path: inset(0 0 0 var(--position)); }
+
+        .barre {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            left: var(--position);
+            width: 2px;
+            transform: translateX(-50%);
+            background: #fff;
+            box-shadow: 0 0 0 1px #14252180;
+            pointer-events: none;
+        }
+
+        .poignee {
+            position: absolute;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.375rem;
+            top: 50%;
+            left: clamp(1.375rem, var(--position), calc(100% - 1.375rem));
+            width: 2.75rem;
+            height: 2.75rem;
+            transform: translate(-50%, -50%);
+            border-radius: 50%;
+            background: #fff;
+            box-shadow: 0 0 0 1px #14252180, 0 2px 8px #14252150;
+            color: #175c4c;
+            pointer-events: none;
+        }
+
+        .poignee::before,
+        .poignee::after {
+            content: "";
+            width: 0.45rem;
+            height: 0.45rem;
+            border: solid currentColor;
+            border-width: 0 2px 2px 0;
+        }
+
+        .poignee::before { transform: rotate(135deg); }
+        .poignee::after { transform: rotate(-45deg); }
+
+        input {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            margin: 0;
+            opacity: 0;
+            appearance: none;
+            cursor: ew-resize;
+            touch-action: pan-y;
+        }
+
+        input::-webkit-slider-thumb {
+            appearance: none;
+            width: 1px;
+            height: 2.75rem;
+        }
+
+        input::-moz-range-thumb {
+            width: 1px;
+            height: 2.75rem;
+            border: 0;
+        }
+
+        .photo:has(input:focus-visible) .poignee {
+            outline: 3px solid #175c4c;
+            outline-offset: -4px;
+        }
+    </style>
+</head>
+<body>
+    <main class="comparateur" hidden>
+        <div class="legende"><span>Avant</span><span>Après</span></div>
+        <div class="photo">
+            <img id="avant" alt="">
+            <img id="apres" alt="">
+            <span class="barre" aria-hidden="true"></span>
+            <span class="poignee" aria-hidden="true"></span>
+            <input id="separation" type="range" min="0" max="100" value="50"
+                   aria-label="Comparer la photo originale à gauche et la photo retouchée à droite">
+        </div>
+    </main>
+    <script>
+        const comparateur = document.querySelector(".comparateur");
+        const avant = document.querySelector("#avant");
+        const apres = document.querySelector("#apres");
+        const separation = document.querySelector("#separation");
+
+        function envoyer(type, donnees) {
+            window.parent.postMessage({ isStreamlitMessage: true, type, ...donnees }, "*");
+        }
+
+        function deplacerBarre() {
+            const valeur = separation.valueAsNumber;
+            comparateur.style.setProperty("--position", `${valeur}%`);
+            separation.setAttribute("aria-valuetext", `${valeur} % avant, ${100 - valeur} % après`);
+        }
+
+        separation.addEventListener("input", deplacerBarre);
+        deplacerBarre();
+
+        new ResizeObserver(() => {
+            const hauteur = Math.ceil(comparateur.getBoundingClientRect().height);
+            envoyer("streamlit:setFrameHeight", { height: hauteur });
+        }).observe(comparateur);
+
+        window.addEventListener("message", (event) => {
+            if (event.source !== window.parent || event.data?.type !== "streamlit:render") return;
+            const image = event.data.args;
+            avant.src = image.avant;
+            apres.src = image.apres;
+            comparateur.style.setProperty("--ratio", image.ratio);
+            comparateur.hidden = false;
+        });
+
+        envoyer("streamlit:componentReady", { apiVersion: 1 });
+    </script>
+</body>
+</html>
