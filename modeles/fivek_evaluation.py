@@ -63,30 +63,6 @@ def charger_dataset(csv, schema=None, source: str = "") -> DatasetFiveK:
     return DatasetFiveK(donnees, entrees, list(cibles), schema, source)
 
 
-def controles_dataset(ds: DatasetFiveK) -> pd.DataFrame:
-    """Vérifications simples de cohérence, une ligne par contrôle."""
-    d = ds.donnees
-    colonnes = ds.entrees + ds.cibles
-    valeurs = d[colonnes].to_numpy(dtype=float)
-    par_photo = d.groupby("photo_id")["expert"].nunique()
-    constantes = [c for c in ds.entrees if d[c].nunique() <= 1]
-    fuites = [c for c in ds.entrees if c.endswith("_expert") or c.startswith("delta_")]
-    lignes = [
-        ("Paires photo–expert uniques", not d.duplicated(IDENTIFIANTS).any(),
-         f"{d.duplicated(IDENTIFIANTS).sum()} doublon(s)"),
-        ("Valeurs numériques finies", bool(np.isfinite(valeurs).all()),
-         f"{int((~np.isfinite(valeurs)).sum())} valeur(s) manquante(s) ou infinie(s)"),
-        ("Experts A à E uniquement", bool(d["expert"].isin(EXPERTS).all()),
-         ", ".join(sorted(d["expert"].unique()))),
-        ("Cinq experts par photo", bool(par_photo.eq(len(EXPERTS)).all()),
-         f"{int(par_photo.ne(len(EXPERTS)).sum())} photo(s) incomplète(s)"),
-        ("Aucune colonne experte ou cible parmi les entrées", not fuites,
-         ", ".join(fuites) or "aucune"),
-        ("Aucune entrée constante", not constantes, ", ".join(constantes) or "aucune"),
-    ]
-    return pd.DataFrame(lignes, columns=["Contrôle", "OK", "Détail"])
-
-
 def partition_par_photo(donnees: pd.DataFrame, part_test: float = 0.2, graine: int = 0):
     """Renvoie les masques booléens entraînement et test, groupés par `photo_id`."""
     photos = np.sort(donnees["photo_id"].unique())
