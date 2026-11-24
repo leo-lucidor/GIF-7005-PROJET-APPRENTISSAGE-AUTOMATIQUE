@@ -1,0 +1,162 @@
+{
+  "csv_mesures": "fivek_0001_5000.csv",
+  "developpement_raw": "libraw_cadrage_natif",
+  "modele_oneformer": "shi-labs/oneformer_ade20k_swin_tiny",
+  "revision_oneformer": "05f2812b1eccf9909b3897777450f8d68148cafc",
+  "seuil_score_max_strict": 0.5,
+  "seuil_source_oneformer": 0.5,
+  "photos_de_reference_pour_le_classement": 5000,
+  "identifiants": [
+    "photo_id",
+    "expert"
+  ],
+  "entrees": [
+    "luminosite_base",
+    "contraste_base",
+    "chroma_base",
+    "largeur_base",
+    "hauteur_base",
+    "clarte_p05",
+    "clarte_p25",
+    "clarte_p50",
+    "clarte_p75",
+    "clarte_p95",
+    "clarte_ecart_type",
+    "part_clarte_inf_05",
+    "part_clarte_inf_10",
+    "part_clarte_sup_90",
+    "part_clarte_sup_95",
+    "clarte_centre",
+    "clarte_bords",
+    "clarte_haut",
+    "clarte_bas",
+    "contraste_local_4x4",
+    "contraste_local_16x16",
+    "dispersion_contraste_local_16x16",
+    "part_contours_marques",
+    "chroma_p10",
+    "chroma_p50",
+    "chroma_p90",
+    "chroma_p95",
+    "chroma_ecart_type",
+    "part_pixels_neutres",
+    "part_pixels_fortement_colores",
+    "lab_a_moyenne",
+    "lab_b_moyenne",
+    "lab_a_ecart_type",
+    "lab_b_ecart_type",
+    "part_teinte_000_060",
+    "part_teinte_060_120",
+    "part_teinte_120_180",
+    "part_teinte_180_240",
+    "part_teinte_240_300",
+    "part_teinte_300_360",
+    "nb_person",
+    "pourcentage_person",
+    "nb_sky",
+    "pourcentage_sky",
+    "nb_tree",
+    "pourcentage_tree",
+    "nb_wall",
+    "pourcentage_wall",
+    "nb_building",
+    "pourcentage_building",
+    "nb_plant",
+    "pourcentage_plant",
+    "nb_floor",
+    "pourcentage_floor",
+    "nb_grass",
+    "pourcentage_grass",
+    "nb_signboard",
+    "pourcentage_signboard",
+    "nb_sidewalk",
+    "pourcentage_sidewalk"
+  ],
+  "cibles": [
+    "delta_luminosite",
+    "delta_contraste",
+    "delta_chroma"
+  ],
+  "categories": [
+    {
+      "categorie": "person",
+      "type": "objet",
+      "photos_detectees": 2211,
+      "mode_comptage": "instances",
+      "colonne_nombre": "nb_person",
+      "colonne_pourcentage_image": "pourcentage_person"
+    },
+    {
+      "categorie": "sky",
+      "type": "surface",
+      "photos_detectees": 2121,
+      "mode_comptage": "presence",
+      "colonne_nombre": "nb_sky",
+      "colonne_pourcentage_image": "pourcentage_sky"
+    },
+    {
+      "categorie": "tree",
+      "type": "surface",
+      "photos_detectees": 1803,
+      "mode_comptage": "presence",
+      "colonne_nombre": "nb_tree",
+      "colonne_pourcentage_image": "pourcentage_tree"
+    },
+    {
+      "categorie": "wall",
+      "type": "surface",
+      "photos_detectees": 1762,
+      "mode_comptage": "presence",
+      "colonne_nombre": "nb_wall",
+      "colonne_pourcentage_image": "pourcentage_wall"
+    },
+    {
+      "categorie": "building",
+      "type": "surface",
+      "photos_detectees": 1634,
+      "mode_comptage": "presence",
+      "colonne_nombre": "nb_building",
+      "colonne_pourcentage_image": "pourcentage_building"
+    },
+    {
+      "categorie": "plant",
+      "type": "surface",
+      "photos_detectees": 900,
+      "mode_comptage": "presence",
+      "colonne_nombre": "nb_plant",
+      "colonne_pourcentage_image": "pourcentage_plant"
+    },
+    {
+      "categorie": "floor",
+      "type": "surface",
+      "photos_detectees": 861,
+      "mode_comptage": "presence",
+      "colonne_nombre": "nb_floor",
+      "colonne_pourcentage_image": "pourcentage_floor"
+    },
+    {
+      "categorie": "grass",
+      "type": "surface",
+      "photos_detectees": 723,
+      "mode_comptage": "presence",
+      "colonne_nombre": "nb_grass",
+      "colonne_pourcentage_image": "pourcentage_grass"
+    },
+    {
+      "categorie": "signboard",
+      "type": "objet",
+      "photos_detectees": 646,
+      "mode_comptage": "instances",
+      "colonne_nombre": "nb_signboard",
+      "colonne_pourcentage_image": "pourcentage_signboard"
+    },
+    {
+      "categorie": "sidewalk",
+      "type": "surface",
+      "photos_detectees": 619,
+      "mode_comptage": "presence",
+      "colonne_nombre": "nb_sidewalk",
+      "colonne_pourcentage_image": "pourcentage_sidewalk"
+    }
+  ]
+}

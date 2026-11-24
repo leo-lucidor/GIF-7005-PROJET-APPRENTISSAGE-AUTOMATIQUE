@@ -1,6 +1,5 @@
 """Retouche d’une photo avec un modèle FiveK entraîné à l’avance."""
 
-import json
 from pathlib import Path
 import sys
 from zipfile import BadZipFile
@@ -23,13 +22,13 @@ def modele_enregistre(chemin, date_modification):
 
 
 @st.cache_resource(show_spinner="Lecture de la photo…", max_entries=3)
-def photo_mesuree(contenu, nom, avec_variables):
-    return retouche.mesurer_photo(retouche.lire_photo(contenu, nom), avec_variables=avec_variables)
+def photo_mesuree(contenu, nom):
+    return retouche.mesurer_photo(retouche.lire_photo(contenu, nom))
 
 
 @st.cache_data(show_spinner="Analyse de la scène…", max_entries=3)
-def mesurer_scene(contenu, nom, _photo, categories_json, seuil):
-    return retouche.mesurer_oneformer(_photo, json.loads(categories_json), seuil)
+def mesurer_scene(contenu, nom, _photo, selection):
+    return retouche.mesurer_oneformer(_photo, selection)
 
 
 @st.cache_data(show_spinner="Application de la retouche…", max_entries=3)
@@ -67,28 +66,21 @@ if fichier is None:
     st.stop()
 
 contenu, nom = fichier.getvalue(), fichier.name
-entrees = fiche["entrees"]
 try:
-    mesuree = photo_mesuree(contenu, nom, not set(retouche.FEATURE_COLUMNS).isdisjoint(entrees))
+    mesuree = photo_mesuree(contenu, nom)
 except (OSError, ValueError, retouche.rawpy.LibRawError, retouche.imagecodecs.CmsError) as erreur:
     st.error(f"Impossible de lire la photo. {erreur}")
     st.stop()
 
-mesures = dict(mesuree.entrees)
-scene = fiche.get("oneformer", {})
-if scene.get("categories"):
-    try:
-        if retouche.oneformer_installe():
-            mesures.update(mesurer_scene(
-                contenu, nom, mesuree.photo, json.dumps(scene["categories"]), scene["seuil"],
-            ))
-        else:
-            st.warning("Analyse de scène indisponible. Les valeurs médianes du modèle sont utilisées.")
-    except (ImportError, OSError, ValueError, RuntimeError) as erreur:
-        st.warning(f"Analyse de scène indisponible. Les valeurs médianes du modèle sont utilisées. {erreur}")
+try:
+    selection = retouche.oneformer.charger_selection()
+    mesures = {**mesuree.entrees, **mesurer_scene(contenu, nom, mesuree.photo, selection)}
+except (ImportError, OSError, ValueError, RuntimeError, KeyError, retouche.imagecodecs.CmsError) as erreur:
+    st.error(f"Impossible d’analyser la scène avec OneFormer. {erreur}")
+    st.stop()
 
 try:
-    entrees_photo = retouche.completer_entrees(mesures, entrees, scene.get("medianes", {}))
+    entrees_photo = retouche.selectionner_entrees(mesures, fiche["entrees"])
     prediction = retouche.predire_deltas(modele, entrees_photo, [expert], fiche["cibles"]).iloc[0]
     apres, jpeg = retoucher_photo(contenu, nom, mesuree, tuple(prediction.items()))
 except (KeyError, ValueError, RuntimeError) as erreur:

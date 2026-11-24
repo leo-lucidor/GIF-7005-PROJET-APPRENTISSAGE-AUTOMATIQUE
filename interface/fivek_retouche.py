@@ -4,10 +4,9 @@ Chaîne appliquée à une photo téléversée :
 
 1. Lecture de l’image. Un RAW est développé avec les mêmes réglages LibRaw que le
    dataset. Un JPEG, PNG ou TIFF est lu avec son profil ICC, ou en sRGB par défaut.
-2. Mesure en CIELAB de la luminosité, du contraste et du chroma. Les 35
-   variables candidates sont calculées si le modèle les utilise.
-3. Entrées OneFormer : calculées avec le checkpoint du projet si PyTorch et
-   Transformers sont installés, sinon remplacées par la médiane du dataset.
+2. Calcul des 40 mesures d’image à partir du rendu du fichier importé.
+3. Calcul des variables OneFormer retenues dans le notebook 03 avec le
+   même checkpoint et la même préparation d’image.
 4. Prédiction des trois écarts `delta_*` pour le style d’expert choisi.
 5. Correction : gain et décalage de la clarté pour viser la luminosité et le
    contraste prédits, puis gain sur `a*` et `b*` pour viser le chroma prédit.
@@ -20,6 +19,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from threading import Lock
 
 import numpy as np
 import pandas as pd
@@ -34,6 +34,7 @@ import tifffile  # noqa: E402
 from PIL import Image, ImageOps  # noqa: E402
 
 import fivek_images as images  # noqa: E402
+import fivek_oneformer as oneformer  # noqa: E402
 from fivek_features import FEATURE_COLUMNS, measure_features  # noqa: E402
 
 
@@ -41,6 +42,7 @@ EXTENSIONS_RAW = ("dng", "cr2", "cr3", "nef", "arw", "orf", "rw2", "raf", "pef",
 EXTENSIONS_IMAGE = ("jpg", "jpeg", "png", "tif", "tiff", "webp")
 # Bornes des cibles pour garder une correction tonale réalisable.
 BORNES_CLARTE = (0.02, 0.98)
+_verrou_oneformer = Lock()
 
 
 @dataclass
@@ -121,7 +123,7 @@ def lire_photo(contenu: bytes, nom: str) -> PhotoChargee:
 
 
 # ---------------------------------------------------------------- Mesures
-def mesurer_photo(photo: PhotoChargee, *, avec_variables=True) -> PhotoMesuree:
+def mesurer_photo(photo: PhotoChargee) -> PhotoMesuree:
     """Mesure la photo sur tous ses pixels."""
     lab = images.to_lab(photo.rgb, photo.profil)
     clarte = images._normalized_lightness(lab)
@@ -132,8 +134,7 @@ def mesurer_photo(photo: PhotoChargee, *, avec_variables=True) -> PhotoMesuree:
         "luminosite_base": luminosite, "contraste_base": contraste, "chroma_base": chroma,
         "largeur_base": float(largeur), "hauteur_base": float(hauteur),
     }
-    if avec_variables:
-        entrees.update(zip(FEATURE_COLUMNS, measure_features(lab)))
+    entrees.update(zip(FEATURE_COLUMNS, measure_features(lab)))
     return PhotoMesuree(photo, lab, clarte, entrees)
 
 
@@ -143,56 +144,31 @@ def apercu_srgb(rgb: np.ndarray, profil) -> np.ndarray:
 
 
 # ---------------------------------------------------------------- OneFormer
-def oneformer_installe() -> bool:
-    try:
-        import torch  # noqa: F401
-        import transformers  # noqa: F401
-    except ImportError:
-        return False
-    return True
-
-
-class _Pret:
-    """Imite le `Future` attendu par `fivek_oneformer._analyse`."""
-
-    def __init__(self, valeur):
-        self.valeur = valeur
-
-    def result(self):
-        return self.valeur
-
-
-def mesurer_oneformer(photo: PhotoChargee, categories: list[dict], seuil: float) -> dict:
-    """Mesure les colonnes `nb_*` et `pourcentage_*` décrites par le schéma JSON.
+def mesurer_oneformer(photo: PhotoChargee, selection: dict) -> dict:
+    """Mesure les colonnes `nb_*` et `pourcentage_*` retenues dans le notebook 03.
 
     Reprend le checkpoint, la taille d’entrée et les seuils du notebook 03, puis la
     règle du notebook 04 : une catégorie est retenue si son score maximal dépasse
-    strictement `seuil`.
+    strictement le seuil de la sélection.
     """
-    import fivek_oneformer as oneformer
-
-    if not hasattr(oneformer, "model"):
-        poids = oneformer._telecharger_checkpoint(oneformer.DEFAULT_OUTPUT)
-        oneformer._load_labelling_model(poids, threads=4)
-
-    srgb = imagecodecs.cms_transform(
-        photo.rgb, photo.profil, images.srgb_profile, colorspace="rgb", outcolorspace="rgb",
-        outdtype=np.uint8, intent=images.RELATIVE_COLORIMETRIC,
-    )
-    image = Image.fromarray(srgb)
-    image.thumbnail((oneformer.LONG_EDGE, oneformer.LONG_EDGE), Image.Resampling.LANCZOS)
-    _, lignes = oneformer._analyse((0, Path(photo.nom)), _Pret((image, "televersement")))
+    image = oneformer.preparer_image(photo.rgb, photo.profil)
+    with _verrou_oneformer:
+        if not hasattr(oneformer, "model"):
+            poids = oneformer._telecharger_checkpoint(oneformer.DEFAULT_OUTPUT)
+            oneformer._load_labelling_model(poids, threads=4)
+        _, lignes = oneformer.analyser_image(image, 0, Path(photo.nom).stem, "televersement")
 
     detections = {
         ligne[2]: {"instances": ligne[5], "pourcentage": ligne[9], "score": ligne[10]}
         for ligne in lignes
     }
     valeurs = {}
-    for categorie in categories:
+    seuil = selection["seuil_score_max_strict"]
+    for categorie in selection["categories"]:
         trouvee = detections.get(categorie["categorie"])
         retenue = trouvee is not None and trouvee["score"] > seuil
-        if categorie.get("mode_comptage") == "instances":
-            nombre = (trouvee["instances"] or 0) if retenue else 0
+        if categorie["mode_comptage"] == "instances":
+            nombre = trouvee["instances"] if retenue else 0
         else:
             nombre = int(retenue)
         valeurs[categorie["colonne_nombre"]] = float(nombre)
@@ -201,10 +177,12 @@ def mesurer_oneformer(photo: PhotoChargee, categories: list[dict], seuil: float)
 
 
 # ---------------------------------------------------------------- Prédiction
-def completer_entrees(mesures: dict, entrees: list[str], medianes: dict) -> pd.Series:
-    """Ordonne les entrées et complète les mesures OneFormer indisponibles."""
-    valeurs = {colonne: mesures[colonne] if colonne in mesures else medianes[colonne] for colonne in entrees}
-    return pd.Series(valeurs, dtype=float)
+def selectionner_entrees(mesures: dict, entrees: list[str]) -> pd.Series:
+    """Fournit au modèle les mesures demandées, dans l’ordre de sa fiche."""
+    absentes = [nom for nom in entrees if nom not in mesures]
+    if absentes:
+        raise ValueError(f"Variables absentes de la sélection du projet ({', '.join(absentes)}).")
+    return pd.Series({nom: mesures[nom] for nom in entrees}, dtype=float)
 
 
 def predire_deltas(modele, entrees: pd.Series, experts: list[str | None], cibles: list[str]) -> pd.DataFrame:

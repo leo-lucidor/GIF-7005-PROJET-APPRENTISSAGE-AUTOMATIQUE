@@ -1,4 +1,8 @@
-/DATASET/
+/DATASET/*
+!/DATASET/fivek_final/
+/DATASET/fivek_final/*
+!/DATASET/fivek_final/fivek_0001_5000_oneformer_top10_seuil0p5.csv
+!/DATASET/fivek_final/fivek_0001_5000_oneformer_top10_seuil0p5.json
 .DS_Store
 __pycache__/
 *.py[cod]

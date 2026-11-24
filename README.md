@@ -5,7 +5,7 @@ Le notebook d’exploration examine les photos du FiveK et les retouches de cinq
 - `creation_dataset/` contient les quatre notebooks, les scripts de génération et le dictionnaire des variables.
 - `interface/` contient la page Streamlit de retouche.
 - `modeles/` contient les outils communs et un dossier par méthode. Le dossier `moyenne/` contient le code des variantes par moyenne et le modèle par expert entraîné.
-- `DATASET/` reste à la racine du dépôt et contient les données de génération et d’entraînement. Les commandes ci-dessous se lancent depuis la racine.
+- `DATASET/` contient le dataset final versionné et les fichiers de génération conservés localement. Les commandes ci-dessous se lancent depuis la racine.
 
 ## Reproduire l’exploration
 
@@ -47,7 +47,7 @@ Les résultats sur le rendu natif de LibRaw sont enregistrés dans `DATASET/five
 2. Exécute la section « OneFormer ADE20K sur les 5 000 photos » du notebook 03. Elle doit indiquer 5 000 photos analysées.
 3. Exécute le [notebook 04](creation_dataset/04_fusion_dataset_fivek.ipynb). Il contrôle la couverture et la correspondance par identifiant et nom de photo, puis écrit le CSV d’apprentissage et son JSON dans `DATASET/fivek_final`.
 
-La première cellule du notebook 04 utilise par défaut le CSV des 5 000 photos. Elle permet de régler `nombre_categories`, `seuil_score` et le CSV de mesures utilisé. Le fichier JSON associé indique les colonnes d’entrée, les trois cibles et les catégories à réutiliser pour les nouvelles photos.
+La première cellule du notebook 04 permet de choisir le CSV de mesures et utilise par défaut celui des 5 000 photos. La section « Variables OneFormer retenues » du notebook 03 présente les dix catégories et le seuil communs à la fusion et à l’interface. Ils sont définis dans [`selection_oneformer.json`](creation_dataset/selection_oneformer.json). Le JSON associé au CSV final décrit les colonnes d’entrée et les trois cibles.
 
 ## Exécuter toute la chaîne
 
@@ -68,7 +68,11 @@ Installe les dépendances dans l’environnement Python 3.10 du projet, puis lan
 
 Choisis un modèle et, quand il prend en charge les styles, un expert. Dépose une photo pour afficher l’avant/après et télécharger le résultat en JPEG. L’interface découvre les archives dans le sous-dossier `entraines/` de chaque méthode. Un RAW est développé avec les mêmes réglages LibRaw que le dataset. JPEG, PNG et TIFF sont aussi acceptés.
 
+Pour chaque photo importée, l’interface calcule les 40 mesures d’image et exécute OneFormer. Elle conserve les 20 valeurs correspondant aux dix catégories retenues dans le notebook 03. Chaque modèle de retouche reçoit les entrées déclarées dans sa fiche. Le checkpoint OneFormer est téléchargé au premier import s’il manque localement.
+
 ## Entraîner et publier un modèle
+
+Après un clone ou un pull, les notebooks d’entraînement peuvent charger directement les 25 000 lignes du dataset final. Le CSV contient les mesures et les cibles calculées à partir du MIT–Adobe FiveK. [CSV d’apprentissage](DATASET/fivek_final/fivek_0001_5000_oneformer_top10_seuil0p5.csv) · [Schéma JSON](DATASET/fivek_final/fivek_0001_5000_oneformer_top10_seuil0p5.json) · [Source MIT–Adobe FiveK](https://data.csail.mit.edu/graphics/fivek/)
 
 Chaque méthode a un notebook d’entraînement et un notebook d’évaluation dans son dossier. Installe les dépendances de `creation_dataset/requirements.txt` et `interface/requirements.txt` dans le même environnement Python 3.10 pour utiliser les notebooks et charger les archives.
 
@@ -88,4 +92,4 @@ Cette commande récupère les rendus de l’expert C pour les 100 premières pho
 .venv/bin/python creation_dataset/fivek_images.py download-tiffs --limit 100 --experts C
 ```
 
-Le dossier `DATASET/` est local. Il contient les originaux, le catalogue et les TIFF téléchargés.
+Les originaux, le catalogue et les TIFF téléchargés sont conservés localement dans `DATASET/`.

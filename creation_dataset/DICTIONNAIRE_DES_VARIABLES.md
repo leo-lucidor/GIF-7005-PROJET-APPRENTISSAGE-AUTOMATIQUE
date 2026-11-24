@@ -145,4 +145,4 @@ Le fichier `fivek_0001_5000_oneformer_top10_seuil0p5.csv` utilise les dix catég
 
 Un comptage est un entier positif ou nul. Une présence vaut 1 si la catégorie est retenue, sinon 0. Une surface est le pourcentage de l’image couvert par les masques de la catégorie, exprimé de 0 à 100.
 
-Le notebook 04 retient une catégorie sur une photo quand le score maximal de ses masques dépasse strictement **0,50** pour cet export. Il reprend alors le comptage et la surface agrégés par le notebook 03 pour ce couple photo–catégorie. Les deux colonnes valent zéro pour une catégorie absente ou écartée. Si les réglages du notebook 04 changent, le JSON associé à chaque CSV donne le seuil, les catégories et l’ordre exact des entrées.
+Le notebook 04 et l’interface appliquent la sélection présentée dans le notebook 03. Une catégorie est retenue sur une photo quand le score maximal de ses masques dépasse strictement **0,50**. Les deux colonnes valent zéro pour une catégorie absente ou écartée. Le JSON associé au CSV donne le seuil, les catégories et l’ordre exact des entrées. [Sélection OneFormer](selection_oneformer.json)

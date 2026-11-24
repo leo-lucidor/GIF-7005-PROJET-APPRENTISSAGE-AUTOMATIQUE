@@ -42,31 +42,6 @@ def verifier_fiche(fiche):
     ):
         raise ValueError("Indiquer le dataset d’entraînement et ses nombres de paires et de photos.")
 
-    if "oneformer" not in fiche:
-        return
-    scene = fiche["oneformer"]
-    if (
-        not isinstance(scene, dict)
-        or not isinstance(scene.get("categories"), list)
-        or not isinstance(scene.get("medianes"), dict)
-        or not isinstance(scene.get("seuil"), (int, float))
-        or not 0 <= scene["seuil"] < 1
-    ):
-        raise ValueError("Pour OneFormer, fournir les catégories, les médianes et un seuil entre 0 et 1 exclu.")
-    for categorie in scene["categories"]:
-        if (
-            not isinstance(categorie, dict)
-            or any(not isinstance(categorie.get(cle), str) or not categorie[cle].strip()
-                   for cle in ("categorie", "colonne_nombre", "colonne_pourcentage_image"))
-            or categorie.get("mode_comptage") not in ("instances", "presence")
-        ):
-            raise ValueError("Chaque catégorie OneFormer doit préciser ses colonnes et son mode de comptage.")
-    if any(
-        colonne not in fiche["entrees"] or not isinstance(valeur, (int, float)) or not np.isfinite(valeur)
-        for colonne, valeur in scene["medianes"].items()
-    ):
-        raise ValueError("Les médianes OneFormer doivent être finies et associées à des entrées du modèle.")
-
 
 def lister_modeles(dossier=DOSSIER_MODELES):
     """Lit le nom des modèles disponibles sans charger leurs paramètres."""

@@ -1,0 +1,15 @@
+{
+  "seuil_score_max_strict": 0.5,
+  "categories": [
+    {"categorie": "person", "type": "objet"},
+    {"categorie": "sky", "type": "surface"},
+    {"categorie": "tree", "type": "surface"},
+    {"categorie": "wall", "type": "surface"},
+    {"categorie": "building", "type": "surface"},
+    {"categorie": "plant", "type": "surface"},
+    {"categorie": "floor", "type": "surface"},
+    {"categorie": "grass", "type": "surface"},
+    {"categorie": "signboard", "type": "objet"},
+    {"categorie": "sidewalk", "type": "surface"}
+  ]
+}

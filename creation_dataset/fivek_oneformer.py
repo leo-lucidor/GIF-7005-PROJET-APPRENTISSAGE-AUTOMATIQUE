@@ -10,6 +10,7 @@ from importlib.metadata import PackageNotFoundError, version
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import signal
 import sqlite3
@@ -59,6 +60,27 @@ FREQUENCY_COLUMNS = (
 )
 
 
+def charger_selection():
+    """Charge la sélection du notebook 03 et détermine ses colonnes."""
+    chemin = Path(__file__).with_name("selection_oneformer.json")
+    selection = json.loads(chemin.read_text(encoding="utf-8"))
+    if not CONFIDENCE <= selection["seuil_score_max_strict"] < 1:
+        raise ValueError("Le seuil de la sélection OneFormer est hors limites.")
+    noms = set()
+    for categorie in selection["categories"]:
+        nom = categorie["categorie"]
+        suffixe = re.sub(r"[^a-z0-9]+", "_", nom.lower()).strip("_")
+        if not suffixe or suffixe in noms or categorie["type"] not in ("objet", "surface"):
+            raise ValueError(f"Catégorie OneFormer invalide ou en double ({nom}).")
+        noms.add(suffixe)
+        categorie["mode_comptage"] = "instances" if categorie["type"] == "objet" else "presence"
+        categorie["colonne_nombre"] = f"nb_{suffixe}"
+        categorie["colonne_pourcentage_image"] = f"pourcentage_{suffixe}"
+    if not noms:
+        raise ValueError("La sélection OneFormer doit contenir au moins une catégorie.")
+    return selection
+
+
 def _load_labelling_model(weights_dir, threads):
     global torch, processor, model, labels
 
@@ -80,15 +102,20 @@ def _load_labelling_model(weights_dir, threads):
     labels = json.loads((weights_dir / "ade20k_panoptic.json").read_text())
 
 
-def _develop(path):
-    rgb, profile = images.read_full_dng(path)
+def preparer_image(rgb, profile):
+    """Prépare une image RGB selon les réglages du notebook 03."""
     srgb = imagecodecs.cms_transform(
         rgb, profile, images.srgb_profile, colorspace="rgb", outcolorspace="rgb",
         outdtype=np.uint8, intent=images.RELATIVE_COLORIMETRIC,
     )
     picture = Image.fromarray(srgb)
     picture.thumbnail((LONG_EDGE, LONG_EDGE), Image.Resampling.LANCZOS)
-    return picture, images.RAW_DEVELOPMENT
+    return picture
+
+
+def _develop(path):
+    rgb, profile = images.read_full_dng(path)
+    return preparer_image(rgb, profile), images.RAW_DEVELOPMENT
 
 
 def _analyse(task, preparation=None, device="cpu"):
@@ -97,7 +124,11 @@ def _analyse(task, preparation=None, device="cpu"):
         picture, development = _develop(path) if preparation is None else preparation.result()
     except (OSError, ValueError, IndexError, KeyError, rawpy.LibRawError, imagecodecs.CmsError) as error:
         return (photo_id, path.stem, "echec_dng", "", str(error), None, None, None, None, None), []
+    return analyser_image(picture, photo_id, path.stem, development, device)
 
+
+def analyser_image(picture, photo_id, nom_photo, development, device="cpu"):
+    """Applique OneFormer à une image déjà préparée et agrège les masques."""
     with torch.inference_mode():
         inputs = processor(images=picture, task_inputs=["panoptic"], return_tensors="pt")
         outputs = model(**inputs.to(device))
@@ -130,7 +161,7 @@ def _analyse(task, preparation=None, device="cpu"):
         is_object = bool(label["isthing"])
         pixels = sum(pixel_count for pixel_count, _ in labelled_segments)
         rows.append((
-            photo_id, path.stem, name.split(",")[0].strip(), name, "objet" if is_object else "surface",
+            photo_id, nom_photo, name.split(",")[0].strip(), name, "objet" if is_object else "surface",
             len(labelled_segments) if is_object else None, pixels, area, round(pixels / area, 9),
             round(100 * pixels / area, 6), max(score for _, score in labelled_segments),
         ))
@@ -139,7 +170,7 @@ def _analyse(task, preparation=None, device="cpu"):
         raise ValueError(f"Les masques de la photo {photo_id:04d} se recouvrent.")
     status = "ok" if rows else "aucune_detection"
     photo = (
-        photo_id, path.stem, status, development, "", picture.width, picture.height,
+        photo_id, nom_photo, status, development, "", picture.width, picture.height,
         sum(row[5] or 0 for row in rows), len(rows), round(covered / area, 9),
     )
     return photo, rows

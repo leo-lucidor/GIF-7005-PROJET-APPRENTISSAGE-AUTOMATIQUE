@@ -1,0 +1,2 @@
+# Conserver l’empreinte SHA-256 du CSV utilisée par les notebooks d’évaluation.
+/DATASET/fivek_final/fivek_0001_5000_oneformer_top10_seuil0p5.csv text eol=lf

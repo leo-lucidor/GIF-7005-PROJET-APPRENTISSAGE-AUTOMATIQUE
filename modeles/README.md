@@ -23,6 +23,6 @@ modeles/
 | Fichier | Contenu |
 | --- | --- |
 | `modele.joblib` | Objet entraîné avec une méthode `predict(X)`. L’interface fournit `expert` suivi des entrées déclarées et attend trois écarts finis par ligne. Place le code de la classe dans un module Python importable. |
-| `fiche.json` | Nom du modèle, dataset d’entraînement, entrées dans l’ordre attendu, cibles et experts disponibles. Si la méthode utilise OneFormer, ajoute ses catégories, son seuil et ses médianes. |
+| `fiche.json` | Nom du modèle, dataset d’entraînement, entrées dans l’ordre attendu, cibles et experts disponibles. Pour utiliser les mesures OneFormer, indique dans `entrees` les colonnes voulues parmi celles de la [sélection du notebook 03](../creation_dataset/selection_oneformer.json). |
 | `predictions-test.csv` | Pour le comparatif, les colonnes `photo_id`, `expert` et les trois `pred_delta_*`. La fiche contient l’empreinte du CSV dans `evaluation.sha256_dataset` et les paramètres du test dans `evaluation.part_test` et `evaluation.graine`. |
 | `validation-croisee.csv` | Tableau facultatif contenant `pli`, `cible`, `MAE`, `RMSE`, `R²` et `Biais` pour l’évaluation détaillée. |
