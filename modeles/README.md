@@ -18,6 +18,18 @@ modeles/
 3. **Analyser.** Adapte le [notebook d’évaluation de la Moyenne](moyenne/evaluation.ipynb). Il lit le ZIP et détaille les scores par pli, les erreurs par expert et les paires les plus difficiles. Tu peux ajouter d’autres analyses dans ce notebook.
 4. **Comparer.** Exécute [le notebook 05](05_evaluation_modeles.ipynb). Il retrouve les ZIP publiés, vérifie le CSV de référence et les paires du test, puis présente les mêmes métriques pour tous les modèles compatibles.
 
+## Ridge, Boosting et MLP
+
+Les dossiers [ridge/](ridge/), [boosting/](boosting/) et [mlp/](mlp/) suivent cette structure avec scikit-learn. Chaque `modele.py` définit `NOM`, une grille de départ `GRILLE` et `creer_modele(entrees, **hyperparametres)`. Le reste est commun et se trouve dans [`outils_sklearn.py`](outils_sklearn.py) :
+
+- encodage one-hot de l’expert et standardisation des mesures dans un `Pipeline`, pour que `predict` reçoive directement le tableau de l’interface ;
+- recherche de grille par validation croisée groupée par photo, sur le train set seulement ;
+- comparaison de trois variantes avec les mêmes hyperparamètres : modèle commun avec 60 variables, modèle commun sans OneFormer, un modèle par expert (`ParExpert`) ;
+- fiche du ZIP avec la variante et les hyperparamètres, pour reconstruire le modèle dans le notebook d’évaluation ;
+- erreurs par tranche de luminosité de départ et importance des variables par permutation.
+
+Les notebooks d’entraînement s’exécutent tels quels. Chaque méthode a sa liste de tâches au début de `entrainement.ipynb` et une section à compléter à la fin de `evaluation.ipynb`. La version de scikit-learn est fixée dans `interface/requirements.txt` : un modèle doit être publié avec la même version que celle de l’interface.
+
 ## Contenu du ZIP
 
 | Fichier | Contenu |

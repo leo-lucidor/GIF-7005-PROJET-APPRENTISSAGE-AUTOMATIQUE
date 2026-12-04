@@ -1,0 +1,1 @@
+"""Perceptron multicouche multi-sortie."""

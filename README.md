@@ -45,7 +45,7 @@ Les résultats sur le rendu natif de LibRaw sont enregistrés dans `DATASET/five
 
 1. Exécute le notebook 02 avec `premiere_photo = 1` et `derniere_photo = 5000`. Le total attendu est de 25 000 paires photo–expert.
 2. Exécute la section « OneFormer ADE20K sur les 5 000 photos » du notebook 03. Elle doit indiquer 5 000 photos analysées.
-3. Exécute le [notebook 04](creation_dataset/04_fusion_dataset_fivek.ipynb). Il contrôle la couverture et la correspondance par identifiant et nom de photo, puis écrit le CSV d’apprentissage et son JSON dans `DATASET/fivek_final`.
+3. Exécute le [notebook 04](creation_dataset/04_fusion_dataset_fivek.ipynb). Il contrôle la couverture et la correspondance par identifiant et nom de photo, puis écrit le CSV d’apprentissage et son JSON dans `DATASET/fivek_final`. Sa dernière section analyse la variabilité entre les cinq experts : style moyen, accord photo par photo et part de la variance due à l’expert.
 
 La première cellule du notebook 04 permet de choisir le CSV de mesures et utilise par défaut celui des 5 000 photos. La section « Variables OneFormer retenues » du notebook 03 présente les dix catégories et le seuil communs à la fusion et à l’interface. Ils sont définis dans [`selection_oneformer.json`](creation_dataset/selection_oneformer.json). Le JSON associé au CSV final décrit les colonnes d’entrée et les trois cibles.
 

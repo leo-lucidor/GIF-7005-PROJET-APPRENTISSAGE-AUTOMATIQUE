@@ -1,0 +1,1 @@
+"""Régression Ridge multi-sortie."""
