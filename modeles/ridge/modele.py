@@ -13,9 +13,14 @@ from ..outils_sklearn import preprocesseur
 
 NOM = "Ridge"
 
-# Grille de départ. À élargir ou resserrer selon les résultats.
+# Grille retenue après exploration de `alpha` de 1e-3 à 1e6 par décade, puis
+# affinage entre 200 et 5 000. Le meilleur réglage est `alpha=2000` avec
+# `degre=2` (R² moyen 0,457 en validation croisée à 5 plis sur le train set),
+# sur un plateau de 1 500 à 3 000 plus large que l’écart-type entre plis.
+# À `degre=1`, le R² moyen est plat de 0,001 à 100 et plafonne à 0,421 :
+# les interactions entre mesures apportent surtout du R² sur `delta_chroma`.
 GRILLE = {
-    "alpha": [0.01, 0.1, 1.0, 10.0, 100.0, 1000.0],
+    "alpha": [10.0, 100.0, 500.0, 1000.0, 2000.0, 5000.0, 20000.0],
     "degre": [1, 2],
 }
 
