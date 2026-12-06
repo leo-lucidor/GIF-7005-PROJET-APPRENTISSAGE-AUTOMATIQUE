@@ -70,8 +70,8 @@ except (OSError, ValueError, BadZipFile, KeyError) as erreur:
 
 with st.container(key="depot-photo"):
     fichier = st.file_uploader(
-        "Photo à retoucher",
-        type=[*retouche.EXTENSIONS_RAW, *retouche.EXTENSIONS_IMAGE],
+        "Photo RAW à retoucher",
+        type=list(retouche.EXTENSIONS_RAW),
         label_visibility="collapsed",
         key="photo",
     )

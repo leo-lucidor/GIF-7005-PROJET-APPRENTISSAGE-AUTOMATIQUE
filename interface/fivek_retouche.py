@@ -2,14 +2,16 @@
 
 Chaîne appliquée à une photo téléversée :
 
-1. Lecture de l’image. Un RAW est développé avec les mêmes réglages LibRaw que le
-   dataset. Un JPEG, PNG ou TIFF est lu avec son profil ICC, ou en sRGB par défaut.
+1. Lecture du RAW, développé avec les mêmes réglages LibRaw que le dataset. Les
+   images déjà développées (JPEG, PNG, TIFF…) sont refusées : les modèles ont
+   appris à corriger un développement brut et les corrigeraient une deuxième fois.
 2. Calcul des 40 mesures d’image à partir du rendu du fichier importé.
 3. Calcul des variables OneFormer retenues dans le notebook 03 avec le
    même checkpoint et la même préparation d’image.
 4. Prédiction des trois écarts `delta_*` pour le style d’expert choisi.
 5. Correction : gain et décalage de la clarté pour viser la luminosité et le
-   contraste prédits, puis gain sur `a*` et `b*` pour viser le chroma prédit.
+   contraste prédits, puis gain sur `a*` et `b*` choisi pour que le chroma
+   mesuré après conversion en sRGB atteigne le chroma prédit.
 """
 
 from __future__ import annotations
@@ -30,8 +32,7 @@ if str(DOSSIER_CODE) not in sys.path:
 
 import imagecodecs  # noqa: E402
 import rawpy  # noqa: E402
-import tifffile  # noqa: E402
-from PIL import Image, ImageOps  # noqa: E402
+from PIL import Image  # noqa: E402
 
 import fivek_images as images  # noqa: E402
 import fivek_oneformer as oneformer  # noqa: E402
@@ -39,7 +40,6 @@ from fivek_features import FEATURE_COLUMNS, measure_features  # noqa: E402
 
 
 EXTENSIONS_RAW = ("dng", "cr2", "cr3", "nef", "arw", "orf", "rw2", "raf", "pef", "srw")
-EXTENSIONS_IMAGE = ("jpg", "jpeg", "png", "tif", "tiff", "webp")
 # Bornes des cibles pour garder une correction tonale réalisable.
 BORNES_CLARTE = (0.02, 0.98)
 _verrou_oneformer = Lock()
@@ -85,41 +85,16 @@ def _lire_raw(contenu: bytes, nom: str) -> PhotoChargee:
     return PhotoChargee(rgb, profil, nom)
 
 
-def _lire_tiff(contenu: bytes, nom: str) -> PhotoChargee | None:
-    with tifffile.TiffFile(io.BytesIO(contenu)) as tif:
-        page = tif.pages[0]
-        rgb = page.asarray()
-        if rgb.ndim != 3 or rgb.shape[-1] < 3 or rgb.dtype not in (np.uint8, np.uint16):
-            return None
-        profil = page.tags[34675].value if 34675 in page.tags else images.srgb_profile
-        orientation = int(page.tags.valueof(274, 1))
-    rgb = images.orient_rgb(np.ascontiguousarray(rgb[..., :3]), orientation)
-    return PhotoChargee(rgb, profil, nom)
-
-
-def _lire_image(contenu: bytes, nom: str) -> PhotoChargee:
-    if _extension(nom) in ("tif", "tiff"):
-        try:
-            photo = _lire_tiff(contenu, nom)
-        except (ValueError, KeyError, tifffile.TiffFileError):
-            photo = None
-        if photo is not None:
-            return photo
-    image = Image.open(io.BytesIO(contenu))
-    image = ImageOps.exif_transpose(image)
-    profil = image.info.get("icc_profile") if image.mode == "RGB" else None
-    rgb = np.asarray(image.convert("RGB"))
-    return PhotoChargee(np.ascontiguousarray(rgb), profil or images.srgb_profile, nom)
-
-
 def lire_photo(contenu: bytes, nom: str) -> PhotoChargee:
-    """Décode une photo téléversée en RGB avec son profil colorimétrique."""
+    """Développe un RAW téléversé en RGB linéaire avec son profil colorimétrique."""
     extension = _extension(nom)
-    if extension in EXTENSIONS_RAW:
-        return _lire_raw(contenu, nom)
-    if extension in EXTENSIONS_IMAGE:
-        return _lire_image(contenu, nom)
-    raise ValueError(f"Format non pris en charge : .{extension}")
+    if extension not in EXTENSIONS_RAW:
+        raise ValueError(
+            f"Format non pris en charge : .{extension}. Importer un fichier RAW "
+            f"({', '.join(e.upper() for e in EXTENSIONS_RAW)}). Les modèles ont appris à corriger "
+            "un développement brut : une image déjà développée serait corrigée une deuxième fois."
+        )
+    return _lire_raw(contenu, nom)
 
 
 # ---------------------------------------------------------------- Mesures
@@ -204,7 +179,9 @@ def appliquer_retouche(mesuree: PhotoMesuree, deltas: dict) -> np.ndarray:
     contraste = float(np.clip(base["contraste_base"] + deltas["delta_contraste"], *BORNES_CLARTE))
     chroma = float(max(0.0, base["chroma_base"] + deltas["delta_chroma"]))
     gain, decalage = images.find_tone_parameters(mesuree.clarte, luminosite, contraste)
-    gain_chroma = chroma / base["chroma_base"] if base["chroma_base"] > 1e-6 else 1.0
+    # Le rapport des chromas ne suffit pas : la conversion en sRGB ramène dans le
+    # gamut les couleurs trop saturées et le chroma obtenu serait trop faible.
+    gain_chroma = images.find_chroma_gain(mesuree.lab, mesuree.clarte, gain, decalage, chroma)
     return images.render_tone_adjustment(
         mesuree.lab, mesuree.clarte, gain, decalage, chroma_gain=gain_chroma,
     )

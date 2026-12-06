@@ -160,6 +160,33 @@ def render_tone_adjustment(base_lab, lightness, gain, offset, *, chroma_gain=1.0
     )
 
 
+def find_chroma_gain(base_lab, lightness, gain, offset, target_chroma, *,
+                     max_gain=8.0, max_pixels=250_000):
+    """Gain sur a* et b* qui donne le chroma moyen visé une fois l'image rendue en sRGB.
+
+    Le rapport entre chroma visé et chroma de départ ne suffit pas : la conversion
+    en sRGB ramène dans le gamut les couleurs trop saturées, et le chroma mesuré sur
+    le rendu est alors plus faible que prévu. Le gain est cherché sur une grille
+    régulière d'environ `max_pixels` pixels, puis s'applique à l'image entière.
+    Si la cible dépasse ce que le gamut permet, le gain maximal est retenu.
+    """
+    step = max(1, int(np.ceil(np.sqrt(lightness.size / max_pixels))))
+    sample_lab = np.ascontiguousarray(base_lab[::step, ::step])
+    sample_lightness = np.ascontiguousarray(lightness[::step, ::step])
+
+    def chroma_error(chroma_gain):
+        rgb = render_tone_adjustment(
+            sample_lab, sample_lightness, gain, offset, chroma_gain=chroma_gain,
+        )
+        return _mean_chroma(to_lab(rgb, srgb_profile)) - target_chroma
+
+    if chroma_error(0.0) >= 0:
+        return 0.0
+    if chroma_error(max_gain) <= 0:
+        return max_gain
+    return brentq(chroma_error, 0.0, max_gain, xtol=1e-4)
+
+
 def fit_tone_adjustment(base_lab, base_lightness, target_brightness, target_contrast):
     """Ajuste le gain et le décalage et produit une image sRGB 16 bits."""
     gain, offset = find_tone_parameters(base_lightness, target_brightness, target_contrast)

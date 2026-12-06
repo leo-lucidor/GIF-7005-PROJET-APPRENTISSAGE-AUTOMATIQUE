@@ -66,9 +66,9 @@ Installe les dépendances dans l’environnement Python 3.10 du projet, puis lan
 .venv/bin/python -m streamlit run interface/app.py
 ```
 
-Choisis un modèle et, quand il prend en charge les styles, un expert. Dépose une photo pour afficher l’avant/après et télécharger le résultat en JPEG. L’interface découvre les archives dans le sous-dossier `entraines/` de chaque méthode. Un RAW est développé avec les mêmes réglages LibRaw que le dataset. JPEG, PNG et TIFF sont aussi acceptés.
+Choisis un modèle et, quand il prend en charge les styles, un expert. Dépose un fichier RAW (DNG, CR2, CR3, NEF, ARW, ORF, RW2, RAF, PEF ou SRW) pour afficher l’avant/après et télécharger le résultat en JPEG. L’interface découvre les archives dans le sous-dossier `entraines/` de chaque méthode. Le RAW est développé avec les mêmes réglages LibRaw que le dataset. Les JPEG, PNG et TIFF sont refusés : les modèles ont appris à corriger un développement brut et retoucheraient une deuxième fois une image déjà développée.
 
-Pour chaque photo importée, l’interface calcule les 40 mesures d’image et exécute OneFormer. Elle conserve les 20 valeurs correspondant aux dix catégories retenues dans le notebook 03. Chaque modèle de retouche reçoit les entrées déclarées dans sa fiche. Le checkpoint OneFormer est téléchargé au premier import s’il manque localement.
+Pour chaque photo importée, l’interface calcule les 40 mesures d’image et exécute OneFormer. Elle conserve les 20 valeurs correspondant aux dix catégories retenues dans le notebook 03. Chaque modèle de retouche reçoit les entrées déclarées dans sa fiche. La correction règle la clarté pour atteindre la luminosité et le contraste prédits, puis cherche le gain sur `a*` et `b*` qui donne le chroma prédit une fois l’image convertie en sRGB. Un simple rapport des chromas resterait en dessous de la cible, car la conversion ramène dans le gamut sRGB les couleurs trop saturées. Le checkpoint OneFormer est téléchargé au premier import s’il manque localement.
 
 ## Entraîner et publier un modèle
 
