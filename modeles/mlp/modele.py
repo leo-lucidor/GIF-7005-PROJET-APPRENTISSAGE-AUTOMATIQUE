@@ -18,9 +18,9 @@ NOM = "MLP"
 
 # Grille de départ. Les couches sont données du côté entrée vers la sortie.
 GRILLE = {
-    "couches": [(64,), (128, 64)],
-    "alpha": [1e-4, 1e-3, 1e-2],
-    "learning_rate_init": [1e-3],
+    "couches": [(32,)],
+    "alpha": [0.3,1,3],
+    "learning_rate_init": [3e-4,1e-3,3e-3],
 }
 
 
