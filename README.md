@@ -7,6 +7,17 @@ Le notebook d’exploration examine les photos du FiveK et les retouches de cinq
 - `modeles/` contient les outils communs et un dossier par méthode. Le dossier `moyenne/` contient le code des variantes par moyenne et le modèle par expert entraîné.
 - `DATASET/` contient le dataset final versionné et les fichiers de génération conservés localement. Les commandes ci-dessous se lancent depuis la racine.
 
+## Évolution par rapport à la proposition
+
+La proposition prévoyait une classification : prédire si un couple de réglages `brightness` et `contrast` est jugé acceptable, à partir des jugements binaires du jeu *Acceptable Photographic Tonal Adjustments*, qui porte sur 500 photos du FiveK. Le projet réalisé traite à la place une **régression** sur les 5 000 photos du FiveK complet. Pour chaque photo et chacun des cinq experts, il prédit les écarts de luminosité, de contraste et de chroma entre le développement brut et la retouche de l’expert. On passe ainsi de 500 photos à 25 000 paires photo–expert, avec des cibles continues mesurées directement sur les rendus, et le modèle peut suivre le style d’un expert choisi. La régression logistique et la forêt aléatoire sont remplacées par Ridge, le gradient boosting et un MLP, adaptés à la régression.
+
+Le reste de la démarche annoncée est conservé :
+
+- **Données et protocole :** les caractéristiques sont mesurées sur la photo de départ, et les ensembles d’entraînement et de test sont séparés par photo.
+- **Comparaisons :** une référence qui ignore l’image (la moyenne par expert) sert de point de comparaison, et le réglage des hyperparamètres se fait par validation croisée.
+- **Analyses :** les erreurs sont étudiées selon la luminosité de départ, et une catégorie de scène est obtenue avec un modèle préentraîné (OneFormer).
+- **Démonstration :** l’interface montre les photos avant et après la retouche.
+
 ## Reproduire l’exploration
 
 1. Télécharge l’archive originale et consulte les licences de recherche sur le site du MIT. Place le dossier extrait dans `DATASET/fivek_dataset` à la racine du dépôt. Il doit contenir `raw_photos/fivek.lrcat` et les originaux DNG. [MIT–Adobe FiveK](https://data.csail.mit.edu/graphics/fivek/)

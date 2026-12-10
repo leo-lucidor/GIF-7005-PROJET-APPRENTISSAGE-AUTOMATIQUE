@@ -331,6 +331,14 @@ def _expert_tiff_url(expert, filename):
     return f"{MIT_FIVEK_IMAGES}/tiff16_{expert.lower()}/{quote(filename)}"
 
 
+def _chemin_affiche(chemin):
+    """Chemin relatif au projet quand c’est possible, pour ne pas afficher le dossier personnel."""
+    try:
+        return Path(chemin).resolve().relative_to(DATASET_DIR.parent)
+    except ValueError:
+        return chemin
+
+
 def download_expert_tiffs(limit, experts=EXPERTS, destination=EXPERT_TIFF_DIR, *, dry_run=False):
     """Récupère les TIFF du MIT pour les photos 0001 à limit et les experts choisis."""
     experts = tuple(dict.fromkeys(experts))
@@ -349,7 +357,7 @@ def download_expert_tiffs(limit, experts=EXPERTS, destination=EXPERT_TIFF_DIR, *
 
     total = len(originals) * len(experts)
     print(f"{total} TIFF demandés · {total - len(pending)} déjà présents · {len(pending)} à télécharger.")
-    print(f"Dossier de destination : {destination}")
+    print(f"Dossier de destination : {_chemin_affiche(destination)}")
     if dry_run:
         return
 
