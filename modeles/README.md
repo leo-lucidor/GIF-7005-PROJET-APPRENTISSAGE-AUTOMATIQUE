@@ -28,7 +28,7 @@ Les dossiers [ridge/](ridge/), [boosting/](boosting/) et [mlp/](mlp/) suivent ce
 - fiche du ZIP avec la variante et les hyperparamètres, pour reconstruire le modèle dans le notebook d’évaluation ;
 - erreurs par tranche de luminosité de départ et importance des variables par permutation.
 
-Les notebooks d’entraînement s’exécutent tels quels. Chaque méthode a sa liste de tâches au début de `entrainement.ipynb` et une section à compléter à la fin de `evaluation.ipynb`. La version de scikit-learn est fixée dans `interface/requirements.txt` : un modèle doit être publié avec la même version que celle de l’interface.
+Les notebooks d’entraînement s’exécutent tels quels. Chaque `entrainement.ipynb` décrit la démarche de réglage suivie. La fin de chaque `evaluation.ipynb` contient les analyses propres à la méthode. La version de scikit-learn est fixée dans `interface/requirements.txt` : un modèle doit être publié avec la même version que celle de l’interface.
 
 ## Contenu du ZIP
 
