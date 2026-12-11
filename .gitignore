@@ -8,3 +8,10 @@ __pycache__/
 *.py[cod]
 .ipynb_checkpoints/
 /.venv/
+
+# Affiche : seuls le fichier VectorCraft modifiable et son export PDF sont partagés
+/affiche/*
+!/affiche/vectorcraft/
+/affiche/vectorcraft/*
+!/affiche/vectorcraft/affiche_A1.vectorcraft
+!/affiche/vectorcraft/affiche_A1.pdf
