@@ -70,8 +70,8 @@ except (OSError, ValueError, BadZipFile, KeyError) as erreur:
 
 with st.container(key="depot-photo"):
     fichier = st.file_uploader(
-        "Photo RAW à retoucher",
-        type=list(retouche.EXTENSIONS_RAW),
+        "Photo à retoucher (RAW, JPEG, PNG, HEIC…)",
+        type=list(retouche.EXTENSIONS),
         label_visibility="collapsed",
         key="photo",
     )
@@ -100,6 +100,14 @@ try:
 except (OSError, ValueError, retouche.rawpy.LibRawError, retouche.imagecodecs.CmsError) as erreur:
     st.error(f"Impossible de lire la photo. {erreur}")
     st.stop()
+
+if not retouche.est_raw(nom):
+    st.info(
+        "Photo déjà développée (JPEG, PNG, HEIC…) : les modèles ont été entraînés sur des RAW, "
+        "la correction peut être plus forte que nécessaire. Pour le meilleur résultat, "
+        "importez un fichier RAW.",
+        icon=":material/info:",
+    )
 
 try:
     selection = retouche.oneformer.charger_selection()
