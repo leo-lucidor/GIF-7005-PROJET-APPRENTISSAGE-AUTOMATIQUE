@@ -49,7 +49,7 @@ def mesurer_scene(contenu, nom, _photo, selection):
 def retoucher_photo(contenu, nom, _mesuree, deltas):
     rgb = retouche.appliquer_retouche(_mesuree, dict(deltas))
     apercu = retouche.apercu_srgb(rgb, retouche.images.srgb_profile)
-    return image_apercu(apercu), retouche.encoder_jpeg(rgb)
+    return image_apercu(apercu), retouche.encoder_jpeg(rgb), retouche.encoder_dng(rgb)
 
 
 st.set_page_config(page_title="Retouche FiveK", layout="wide")
@@ -70,8 +70,8 @@ except (OSError, ValueError, BadZipFile, KeyError) as erreur:
 
 with st.container(key="depot-photo"):
     fichier = st.file_uploader(
-        "Photo RAW à retoucher",
-        type=list(retouche.EXTENSIONS_RAW),
+        "Photo à retoucher (RAW, JPEG, PNG, HEIC…)",
+        type=list(retouche.EXTENSIONS),
         label_visibility="collapsed",
         key="photo",
     )
@@ -101,6 +101,14 @@ except (OSError, ValueError, retouche.rawpy.LibRawError, retouche.imagecodecs.Cm
     st.error(f"Impossible de lire la photo. {erreur}")
     st.stop()
 
+if not retouche.est_raw(nom):
+    st.info(
+        "Photo convertie en RAW (DNG linéaire) avant l’analyse, comme les photos du dataset. "
+        "La conversion ne recrée pas les données du capteur : pour le meilleur résultat, "
+        "importez directement un fichier RAW.",
+        icon=":material/info:",
+    )
+
 try:
     selection = retouche.oneformer.charger_selection()
     mesures = {**mesuree.entrees, **mesurer_scene(contenu, nom, mesuree.photo, selection)}
@@ -111,7 +119,7 @@ except (ImportError, OSError, ValueError, RuntimeError, KeyError, retouche.image
 try:
     entrees_photo = retouche.selectionner_entrees(mesures, fiche["entrees"])
     prediction = retouche.predire_deltas(modele, entrees_photo, [expert], fiche["cibles"]).iloc[0]
-    apres, jpeg = retoucher_photo(contenu, nom, mesuree, tuple(prediction.items()))
+    apres, jpeg, dng = retoucher_photo(contenu, nom, mesuree, tuple(prediction.items()))
 except (KeyError, ValueError, RuntimeError) as erreur:
     st.error(f"Impossible d’appliquer la retouche. {erreur}")
     st.stop()
@@ -119,11 +127,17 @@ except (KeyError, ValueError, RuntimeError) as erreur:
 avant = retouche.apercu_srgb(mesuree.photo.rgb, mesuree.photo.profil)
 hauteur, largeur = avant.shape[:2]
 with st.container(key="resultat-photo"):
-    titre, action = st.columns([1, 1], vertical_alignment="center")
+    titre, action_jpeg, action_dng = st.columns([2, 1, 1], vertical_alignment="center")
     titre.header("Résultat", anchor=False)
-    action.download_button(
-        "Télécharger le JPEG", jpeg, file_name=f"{Path(nom).stem}_retouche.jpg",
+    action_jpeg.download_button(
+        "JPEG", jpeg, file_name=f"{Path(nom).stem}_retouche.jpg",
         mime="image/jpeg", type="primary", icon=":material/download:", on_click="ignore",
+        width="stretch",
+    )
+    action_dng.download_button(
+        "RAW (DNG)", dng, file_name=f"{Path(nom).stem}_retouche.dng",
+        mime="image/x-adobe-dng", icon=":material/download:", on_click="ignore",
+        width="stretch",
     )
     comparateur(
         avant=image_apercu(avant),
