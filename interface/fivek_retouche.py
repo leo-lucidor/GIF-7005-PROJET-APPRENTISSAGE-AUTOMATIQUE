@@ -2,11 +2,14 @@
 
 Chaîne appliquée à une photo téléversée :
 
-1. Lecture de la photo. Un RAW est développé avec les mêmes réglages LibRaw que
-   le dataset. Une image déjà développée (JPEG, PNG, HEIC, WebP, TIFF : photo de
-   téléphone par exemple) est acceptée aussi, avec son profil ICC et son
-   orientation EXIF. Les modèles ont appris à corriger un développement brut :
-   sur ces images la correction est moins fiable, l’interface le signale.
+1. Lecture de la photo, toujours à partir d’un fichier RAW. Un RAW est développé
+   avec les mêmes réglages LibRaw que le dataset. Une image déjà développée
+   (JPEG, PNG, HEIC, WebP, TIFF : photo de téléphone par exemple) est d’abord
+   convertie en DNG linéaire (`convertir_en_dng`) : profil ICC et orientation
+   EXIF appliqués, courbe de tonalité retirée, pixels écrits en sRGB linéaire
+   16 bits avec une matrice couleur neutre. Ce DNG passe ensuite par exactement
+   la même lecture LibRaw que les DNG du FiveK. La conversion ne recrée pas les
+   données du capteur : la qualité reste celle de la photo d’origine.
 2. Calcul des 40 mesures d’image à partir du rendu du fichier importé.
 3. Calcul des variables OneFormer retenues dans le notebook 03 avec le
    même checkpoint et la même préparation d’image.
@@ -34,6 +37,7 @@ if str(DOSSIER_CODE) not in sys.path:
 
 import imagecodecs  # noqa: E402
 import rawpy  # noqa: E402
+import tifffile  # noqa: E402
 from PIL import Image, ImageOps  # noqa: E402
 
 try:  # Photos HEIC/HEIF des iPhone.
@@ -51,8 +55,16 @@ EXTENSIONS_RAW = ("dng", "cr2", "cr3", "nef", "arw", "orf", "rw2", "raf", "pef",
 EXTENSIONS_IMAGE = ("jpg", "jpeg", "png", "heic", "heif", "webp", "tif", "tiff")
 EXTENSIONS = EXTENSIONS_RAW + EXTENSIONS_IMAGE
 # Les photos de téléphone dépassent souvent 40 Mpx : on les ramène à la taille
-# des RAW du FiveK pour garder un temps de calcul et une mémoire raisonnables.
+# des RAW du FiveK avant conversion pour garder un temps de calcul raisonnable.
 COTE_MAX_IMAGE = 6000
+# XYZ (D65) vers sRGB linéaire, IEC 61966-2-1. Écrite comme ColorMatrix1 du DNG,
+# elle fait de la conversion couleur de LibRaw une identité : les pixels du DNG
+# ressortent tels quels en sRGB linéaire.
+_XYZ_VERS_SRGB = (
+    (3.2404542, -1.5371385, -0.4985314),
+    (-0.9692660, 1.8760108, 0.0415560),
+    (0.0556434, -0.2040259, 1.0572252),
+)
 # Bornes des cibles pour garder une correction tonale réalisable.
 BORNES_CLARTE = (0.02, 0.98)
 _verrou_oneformer = Lock()
@@ -98,8 +110,8 @@ def _lire_raw(contenu: bytes, nom: str) -> PhotoChargee:
     return PhotoChargee(rgb, profil, nom)
 
 
-def _lire_image(contenu: bytes, nom: str) -> PhotoChargee:
-    """Lit une image déjà développée (JPEG, PNG, HEIC…) en RGB 16 bits."""
+def _decoder_image(contenu: bytes) -> tuple[np.ndarray, bytes]:
+    """Décode une image déjà développée (JPEG, PNG, HEIC…) en RGB 16 bits + profil ICC."""
     with Image.open(io.BytesIO(contenu)) as image:
         image.load()
         profil = image.info.get("icc_profile") or images.srgb_profile
@@ -129,7 +141,42 @@ def _lire_image(contenu: bytes, nom: str) -> PhotoChargee:
         )
     except (imagecodecs.CmsError, ValueError, TypeError):
         profil = images.srgb_profile
-    return PhotoChargee(rgb, profil, nom)
+    return rgb, profil
+
+
+def ecrire_dng(rgb: np.ndarray, profil) -> bytes:
+    """Écrit une image RGB dans un DNG linéaire (LinearRaw) lisible par LibRaw.
+
+    Les pixels sont convertis en sRGB linéaire 16 bits, sans courbe de tonalité,
+    avec une balance des blancs neutre et la matrice `_XYZ_VERS_SRGB`.
+    """
+    lineaire = imagecodecs.cms_transform(
+        np.ascontiguousarray(rgb), profil, images.linear_srgb_profile,
+        colorspace="rgb", outcolorspace="rgb", outdtype=np.uint16,
+        intent=images.RELATIVE_COLORIMETRIC,
+    )
+    matrice = [x for ligne in _XYZ_VERS_SRGB for v in ligne for x in (round(v * 10**6), 10**6)]
+    balises = [
+        (50706, "B", 4, (1, 4, 0, 0), True),          # DNGVersion
+        (50707, "B", 4, (1, 1, 0, 0), True),          # DNGBackwardVersion
+        (50708, "s", 0, "Retouche FiveK (conversion)", True),  # UniqueCameraModel
+        (50721, "2i", 9, matrice, True),              # ColorMatrix1
+        (50778, "H", 1, 21, True),                    # CalibrationIlluminant1 = D65
+        (50728, "2I", 3, (1, 1, 1, 1, 1, 1), True),   # AsShotNeutral : blancs neutres
+        (50717, "I", 1, 65535, True),                 # WhiteLevel
+        (274, "H", 1, 1, True),                       # Orientation : déjà appliquée
+    ]
+    tampon = io.BytesIO()
+    tifffile.imwrite(
+        tampon, lineaire, photometric=34892, planarconfig="contig", subfiletype=0,
+        extratags=balises,
+    )
+    return tampon.getvalue()
+
+
+def convertir_en_dng(contenu: bytes) -> bytes:
+    """Convertit une image déjà développée (JPEG, PNG, HEIC…) en DNG linéaire."""
+    return ecrire_dng(*_decoder_image(contenu))
 
 
 def est_raw(nom: str) -> bool:
@@ -137,15 +184,17 @@ def est_raw(nom: str) -> bool:
 
 
 def lire_photo(contenu: bytes, nom: str) -> PhotoChargee:
-    """Lit la photo téléversée en RGB avec son profil colorimétrique.
+    """Développe la photo téléversée en RGB linéaire, toujours à partir d’un RAW.
 
-    Un RAW est développé comme le dataset ; une image déjà développée est lue telle quelle.
+    Une image déjà développée est d’abord convertie en DNG, puis lue comme un DNG du FiveK.
     """
     extension = _extension(nom)
     if extension in EXTENSIONS_RAW:
         return _lire_raw(contenu, nom)
     if extension in EXTENSIONS_IMAGE:
-        return _lire_image(contenu, nom)
+        photo = _lire_raw(convertir_en_dng(contenu), f"{Path(nom).stem}.dng")
+        photo.nom = nom
+        return photo
     raise ValueError(
         f"Format non pris en charge : .{extension}. Formats acceptés : "
         f"{', '.join(e.upper() for e in EXTENSIONS)}."
@@ -240,6 +289,11 @@ def appliquer_retouche(mesuree: PhotoMesuree, deltas: dict) -> np.ndarray:
     return images.render_tone_adjustment(
         mesuree.lab, mesuree.clarte, gain, decalage, chroma_gain=gain_chroma,
     )
+
+
+def encoder_dng(rgb16: np.ndarray) -> bytes:
+    """DNG linéaire du rendu retouché (sRGB 16 bits)."""
+    return ecrire_dng(rgb16, images.srgb_profile)
 
 
 def encoder_jpeg(rgb16: np.ndarray, qualite: int = 95) -> bytes:
